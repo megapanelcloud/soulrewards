@@ -4,6 +4,7 @@ pub mod action;
 pub mod claim;
 pub mod firework;
 pub mod money;
+pub mod queue;
 pub mod resets;
 pub mod reward;
 pub mod room;

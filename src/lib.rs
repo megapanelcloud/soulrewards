@@ -18,7 +18,7 @@ use soulshale_plugin::{
     Concurrent, ConcurrentPlugin, Ctx, Error, Load, Owner, Player, Result, data_dir, scheduler,
 };
 
-use crate::game::{external, items, join};
+use crate::game::{disk, external, items, join};
 use crate::state::{Catalog, Core};
 use crate::storage::Storage;
 
@@ -57,6 +57,11 @@ impl ConcurrentPlugin for SoulRewards {
             soulshale_plugin::warn!("{problem}");
         }
         self.core.replace(catalog);
+        let core = Arc::clone(&self.core);
+        scheduler::every(Owner::Global, 20, 20, move |_| {
+            disk::watch(&core);
+            Ok(())
+        })?;
         // After a plugin reload players are online already.
         for player in Player::online()? {
             let (core, player) = (Arc::clone(&self.core), player.uuid());

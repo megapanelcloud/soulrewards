@@ -82,7 +82,8 @@ pub fn foreign(value: &str) -> String {
     while short.contains("\\<") {
         short = short.replace("\\<", "<");
     }
-    escape(&short)
+    // Nor one at its end, which would take back the escape of the value right after it.
+    escape(short.trim_end_matches('\\'))
 }
 
 /// Fills in `%<namespace>_<params>%`, told apart as the server does it. `value` answers `None`
@@ -222,6 +223,11 @@ mod tests {
         assert_eq!(foreign("\\<red>x"), "\\<red>x");
         assert_eq!(foreign("§a[VIP] §lBo§"), "[VIP] Bo");
         assert_eq!(foreign(&"<".repeat(1000)), "\\<".repeat(MAX_VALUE));
+        assert_eq!(foreign("a\\\\"), "a");
+        assert_eq!(foreign(&format!("{}\\x", "a".repeat(MAX_VALUE - 1))), "a".repeat(MAX_VALUE - 1));
+        let two = |_: &str, params: &str| Some(if params == "x" { "\\" } else { "<obfuscated>" }.to_owned());
+        let line = fill_foreign("<hover:show_text:'%a_x%%a_y%'>x</hover>", two);
+        assert_eq!(line, "<hover:show_text:'\\<obfuscated>'>x</hover>");
     }
 
     #[test]

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.3
+
+- Reward commands and money of another economy arrive sooner when many players collect at once:
+  player files are read by threads of the plugin's own, one after the other without a pause.
+- A player file that cannot be read no longer holds up the commands and money of everyone else.
+  The server log names it after 3 s.
+- Two values of other plugins' placeholders right next to each other can no longer form
+  formatting; backslashes at the end of a value are dropped.
+
 ## 0.1.2
 
 - Values of other plugins' placeholders are shown as written and shortened to 256 characters,

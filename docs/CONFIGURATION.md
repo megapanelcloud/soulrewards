@@ -88,10 +88,13 @@ respawn, `/rewards` or `/reward claim`.
 | Reward | After a server crash right after a claim |
 |---|---|
 | Items, levels, money of SoulBasics | Saved together with the record: exactly once, or the claim is undone and can be made again |
-| Commands, money of another economy | Never twice. They run once the record without them is on disk; a crash in the moment between the two loses them. That is about one tick, up to about 0.2 s when many players collect at once |
+| Commands, money of another economy | Never twice. They run once the record without them is on disk; a crash in the moment between the two loses them. That is about one tick (0.05 s), measured up to 0.1 s when 20 players collect at once, and up to about 1 s when each of them has about 1 MB of player data |
 
 While the player's data cannot be written (full disk, missing permission), commands and money of
 another economy are not started. They wait in the record, and the server log says so.
+
+Player files are read in the background. A file that takes more than 3 s to read is named in the
+server log: only the commands and money of that player wait for it, everyone else's go on.
 
 A claim's wait is stored as a point in time, so time zones and summer time do not move it. A
 server clock that was turned back makes waits longer, but never longer than one `cooldown-hours`

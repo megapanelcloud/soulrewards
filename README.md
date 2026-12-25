@@ -5,7 +5,7 @@ Daily, weekly and monthly rewards that players collect from a menu, for
 the idea and feature set of [DailyRewards](https://github.com/Revivalo/DailyRewards) by Revivalo
 (MIT).
 
-**Version 0.1.2**, built against Soulshale `0.1.0-beta.39` for Minecraft `26.4.1` (plugin API
+**Version 0.1.3**, built against Soulshale `0.1.0-beta.39` for Minecraft `26.4.1` (plugin API
 `1.0`).
 
 <img src="docs/images/icon.png" width="96" alt="MegaPanel logo">
@@ -35,7 +35,8 @@ the idea and feature set of [DailyRewards](https://github.com/Revivalo/DailyRewa
   reached once and idle time counts: put valuable rewards behind a permission.
 - Every claim counts once, however it is made. What does not fit or cannot be paid yet waits;
   [the configuration](docs/CONFIGURATION.md#what-happens-when-something-goes-wrong) says what a
-  server crash can do.
+  server crash can do. Commands and money of other economies usually follow within a tick of the
+  save, also when many players collect at once.
 - Works on its own; money rewards need an economy such as SoulBasics.
 - English and German texts, all editable.
 

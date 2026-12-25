@@ -153,18 +153,42 @@ struct Looking {
 }
 
 fn look(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, serial: u64) -> Result<()> {
-    let Some(Looking { revision, seen, looks, .. }) = entry(core, player, serial) else {
+    let Some(Looking { revision, seen, struck, looks }) = entry(core, player, serial) else {
         return Ok(());
     };
-    // The save asked for cannot have run yet: not worth reading the file. [`saved`] reads right
-    // after it; reading here makes up for a save that was put off.
-    if !seen && looks + 1 < profile::SAVE_TICKS {
+    // The save asked for cannot have run yet: not worth reading the file, [`saved`] reads right
+    // after it. A strike is read at once: the save of another player takes it along, and until
+    // it is seen a crash would lose what was struck.
+    if !seen && !struck && looks + 1 < profile::SAVE_TICKS {
         return missing(core, ctx, player, serial);
     }
     if seen {
         return found(core, ctx, player, serial);
     }
-    let asked = disk::ask(core, player, revision, move |core, ctx, shown| {
+    // The answer goes on from here.
+    ask(core, player, serial, revision, struck);
+    Ok(())
+}
+
+/// Called right after the player was saved: reads at once whether the record waited for is in
+/// the saved data. A crash between the write and the act loses commands, so no tick is to be
+/// wasted.
+pub fn saved(core: &Arc<Core>, player: Uuid) {
+    // A new number: the looks under way end, and the answer goes on instead.
+    let serial = core.serial();
+    let waiting = lock(&core.external).get_mut(&id(player)).filter(|w| !w.seen).map(|w| {
+        w.serial = serial;
+        (w.revision, w.taken.is_some())
+    });
+    if let Some((revision, struck)) = waiting {
+        ask(core, player, serial, revision, struck);
+    }
+}
+
+/// Has the file read and acts with the answer. Reads for a struck record go first: what was
+/// struck is what a crash would lose.
+fn ask(core: &Arc<Core>, player: Uuid, serial: u64, revision: u64, struck: bool) {
+    disk::ask(core, player, revision, struck, move |core, ctx, shown| {
         // Meanwhile the player may have left or the entry may have changed.
         if entry(core, player, serial).is_none_or(|now| now.revision != revision) {
             return Ok(());
@@ -174,46 +198,7 @@ fn look(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, serial: u64) -> Result<()
         }
         let done = if shown { found(core, ctx, player, serial) } else { missing(core, ctx, player, serial) };
         kept(core, ctx, player, done)
-    })?;
-    if asked {
-        return Ok(());
-    }
-    // Others are being read: not counted as a look.
-    look_later(core, player, serial, 1)
-}
-
-/// Called right after the player was saved: reads at once whether the record waited for is in
-/// the saved data, and acts with the answer. A crash between the write and the act loses
-/// commands, so no tick is to be wasted.
-pub fn saved(core: &Arc<Core>, player: Uuid) {
-    let waiting = lock(&core.external).get(&id(player)).filter(|w| !w.seen).map(|w| (w.serial, w.revision));
-    let Some((serial, revision)) = waiting else {
-        return;
-    };
-    let asked = disk::ask(core, player, revision, move |core, ctx, shown| {
-        let taken = if shown { take_over(core, player, serial, revision) } else { None };
-        match taken {
-            Some(serial) => kept(core, ctx, player, found(core, ctx, player, serial)),
-            None => Ok(()),
-        }
     });
-    if let Err(e) = asked {
-        soulshale_plugin::warn!("a read of a player file is dropped: {e}");
-    }
-}
-
-/// Gives the entry a new number, so that the looks under way end and only the caller goes on.
-/// `None` when the entry is not the one asked about any more, or was seen meanwhile.
-fn take_over(core: &Core, player: Uuid, serial: u64, revision: u64) -> Option<u64> {
-    let new = core.serial();
-    let mut all = lock(&core.external);
-    let waiting = all.get_mut(&id(player))?;
-    if waiting.serial != serial || waiting.revision != revision || waiting.seen {
-        return None;
-    }
-    waiting.serial = new;
-    waiting.seen = true;
-    Some(new)
 }
 
 /// The saved data shows the record. Once that is on disk, strikes what it owes or runs what is
