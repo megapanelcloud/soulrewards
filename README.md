@@ -31,8 +31,11 @@ the idea and feature set of [DailyRewards](https://github.com/Revivalo/DailyRewa
 - Premium contents for players with a permission.
 - Rewards as items, money, experience levels, commands, messages, titles, sounds and fireworks.
 - A reminder on join, or collecting on join; every player chooses for themselves.
-- Required play time against farming with fresh accounts, and worlds without claims.
-- Every claim counts once, however it is made. What does not fit or cannot be paid yet waits.
+- Required play time that slows down fresh accounts, and worlds without claims. The time is
+  reached once and idle time counts: put valuable rewards behind a permission.
+- Every claim counts once, however it is made. What does not fit or cannot be paid yet waits;
+  [the configuration](docs/CONFIGURATION.md#what-happens-when-something-goes-wrong) says what a
+  server crash can do.
 - Works on its own; money rewards need an economy such as SoulBasics.
 - English and German texts, all editable.
 
@@ -96,6 +99,15 @@ The files of DailyRewards are not read, and claims made there are not imported.
   statistics, the AuthMe, ItemsAdder and Oraxen hooks, custom heads and model data, the developer
   API and the menu size.
 - Two languages instead of thirteen, one for the whole server.
+- Permissions are called `soulrewards.…` instead of `dailyreward.…`. `dailyreward.manage` is now
+  `soulrewards.reset`, the three bypass permissions are `soulrewards.bypass.…`, and there is no
+  `dailyreward.admin` that grants everything.
+- Placeholders are called `%soulrewards_…%` instead of `%dailyrewards_…%`, and their time format
+  is fixed.
+- There are no `/dailyreward`, `/dailyrewards`, `/dreward` or `/drewards` commands.
+- Placeholders of other plugins are not filled into reward commands, so that no text a player can
+  change ends up in one.
+- One sound for every claim instead of one per reward, and one menu slot per reward.
 - Claiming is open to everyone by default; in DailyRewards it needs a permission.
 - The required play time is 30 minutes instead of 100, and the daily reward is open on the first
   join.

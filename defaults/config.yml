@@ -5,7 +5,8 @@ config-version: 1
 language: en_us
 
 # Minutes a player must have played on this server before the first claim; 0 switches it off.
-# Keeps fresh second accounts from farming rewards. Bypass: soulrewards.bypass.playtime
+# Slows down fresh second accounts, no more: it is reached once and idle time counts. Keep
+# valuable rewards behind a permission. Bypass: soulrewards.bypass.playtime
 required-play-minutes: 30
 
 # Refuse a claim whose items do not fit. With false (or soulrewards.bypass.freeslots) the
@@ -42,7 +43,9 @@ sounds:
 #   [item] <item id> <count>        given into the inventory
 #   [money] <amount>                paid through the economy (e.g. SoulBasics)
 #   [levels] <levels>               experience levels
-#   [console] <command>             run by the console; %player%, %uuid%
+#   [console] <command>             run by the console; %player%, %uuid%. give, experience
+#                                   and the like take no UUID, so write
+#                                   execute as %uuid% run give @s minecraft:diamond 2
 #   [player] <command>              run as the player
 #   [message] <text>                chat message; | starts a new line
 #   [actionbar] <text>

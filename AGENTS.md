@@ -65,7 +65,9 @@ A new feature gets a file of its own.
 - **One step per claim.** Check, record and hand out on the player's owner in one step.
 - **Record before giving.** What a player is owed is in the player's data. Items, levels and
   SoulBasics money are saved as one with that record; commands and money of other economies are
-  struck first and run only once that is on disk.
+  struck only once the record owing them is on disk, and run only once the strike is.
+- **Never save in the step that pays.** SoulBasics puts its number for a payment on the player a
+  moment later; save through `profile::save_later`, never with `save_live` directly.
 - **Menus stay closed boxes.** Cancel every click and drag while a menu of the plugin is open.
 - **Write only into the own menu.** A slot write goes into whatever the player has open: write
   through `menus::set`, which checks the session's token in the first slot.
