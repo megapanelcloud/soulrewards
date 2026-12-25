@@ -76,6 +76,9 @@ fn serve(core: &Arc<Core>) {
         job(core);
         queue = lock(&core.reads.queue);
         queue.done(player);
+        // The player's next question can be read now, and this thread may be one too many and
+        // end without looking for it.
+        core.reads.wake.notify_one();
     }
 }
 
@@ -116,7 +119,40 @@ pub fn ask(
             soulshale_plugin::warn!("a read of a player file is dropped: {e}");
         }
     });
-    lock(&core.reads.queue).push(id(player), urgent, job);
+    line_up(core, id(player), urgent, job);
+}
+
+fn line_up(core: &Arc<Core>, player: u128, urgent: bool, job: Job) {
+    lock(&core.reads.queue).push(player, urgent, job);
     staff(core);
     core.reads.wake.notify_one();
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use super::*;
+    use crate::storage::Storage;
+
+    #[test]
+    fn a_question_behind_a_hung_read_is_read_once_that_ends() {
+        let dir = std::env::temp_dir().join(format!("soulrewards-reads-{}", std::process::id()));
+        let core = Arc::new(Core::new(Storage::new(dir), &mut Vec::new()).unwrap());
+        let (release, hung) = mpsc::channel::<()>();
+        let (answer, answered) = mpsc::channel();
+        line_up(&core, 1, false, Box::new(move |_| hung.recv().unwrap()));
+        while !lock(&core.reads.queue).reading() {
+            thread::sleep(Duration::from_millis(1));
+        }
+        // As `watch` does it, without its log line: another thread takes the place.
+        lock(&core.reads.queue).overdue(Instant::now(), Duration::ZERO);
+        staff(&core);
+        line_up(&core, 1, false, Box::new(move |_| answer.send(()).unwrap()));
+        // The idle threads are asleep when the hung read ends.
+        thread::sleep(Duration::from_millis(200));
+        release.send(()).unwrap();
+        assert!(answered.recv_timeout(Duration::from_secs(5)).is_ok());
+        core.reads.stop();
+    }
 }

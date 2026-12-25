@@ -94,7 +94,9 @@ While the player's data cannot be written (full disk, missing permission), comma
 another economy are not started. They wait in the record, and the server log says so.
 
 Player files are read in the background. A file that takes more than 3 s to read is named in the
-server log: only the commands and money of that player wait for it, everyone else's go on.
+server log: only the commands and money of that player wait for it, everyone else's go on, unless
+12 or more files hang at the same time. If the server crashes while such a file hangs, that
+player's commands and money of another economy can be lost.
 
 A claim's wait is stored as a point in time, so time zones and summer time do not move it. A
 server clock that was turned back makes waits longer, but never longer than one `cooldown-hours`

@@ -5,7 +5,7 @@
 - Reward commands and money of another economy arrive sooner when many players collect at once:
   player files are read by threads of the plugin's own, one after the other without a pause.
 - A player file that cannot be read no longer holds up the commands and money of everyone else.
-  The server log names it after 3 s.
+  The server log names it after 3 s. This holds as long as fewer than 12 files hang at once.
 - Two values of other plugins' placeholders right next to each other can no longer form
   formatting; backslashes at the end of a value are dropped.
 
