@@ -12,7 +12,8 @@ use soulshale_plugin::prelude::*;
 use soulshale_plugin::services::{Economy, Refusal};
 use soulshale_plugin::{ErrorCode, Player, Sender, Uuid, scheduler};
 
-use crate::game::{deliver, profile};
+use crate::game::deliver::{self, Left};
+use crate::game::{join, profile};
 use crate::logic::money;
 use crate::logic::state::{Command, Owed};
 use crate::logic::text::uuid as uuid_text;
@@ -119,11 +120,14 @@ fn look_later(core: &Arc<Core>, player: Uuid, ticks: u64) -> Result<()> {
 }
 
 fn look(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid) -> Result<()> {
-    let found = lock(&core.external).get(&id(player)).map(|w| (w.revision, w.taken.is_some()));
-    let Some((revision, struck)) = found else {
+    let found = lock(&core.external).get(&id(player)).map(|w| (w.revision, w.taken.is_some(), w.looks));
+    let Some((revision, struck, looks)) = found else {
         return Ok(());
     };
-    if !profile::on_disk(player, revision).unwrap_or(false) {
+    // The first save cannot have run yet: not worth reading the file. A strike may be on disk
+    // at once, with a save already under way, and is looked for from the first tick.
+    let early = !struck && looks + 1 < profile::SAVE_TICKS;
+    if early || !profile::on_disk(player, revision).unwrap_or(false) {
         return missing(core, ctx, player);
     }
     if !struck {
@@ -226,10 +230,12 @@ fn run_command(ctx: &Ctx<'_>, player: Uuid, command: &Command) -> Result<()> {
 /// Runs what was struck and is now safely recorded.
 fn run(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, taken: Owed) -> Result<()> {
     let paid_money = taken.money > 0;
+    let mut waits = 0;
     if paid_money && matches!(pay(player, taken.money), Paid::Waiting) {
         let mut state = profile::load(ctx, player)?;
         state.owed.money = state.owed.money.saturating_add(taken.money);
         profile::store(ctx, player, &mut state)?;
+        waits = state.owed.money;
     }
     for command in &taken.commands {
         if let Err(e) = run_command(ctx, player, command) {
@@ -237,6 +243,11 @@ fn run(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, taken: Owed) -> Result<()>
         }
     }
     profile::save_later(core, player);
+    // After the commands: a message that fails must not keep them from running.
+    let left = Left { money: waits, ..Left::default() };
+    if let Err(e) = join::tell_waiting(&core.catalog(), player, left) {
+        soulshale_plugin::debug!("could not tell a player about waiting money: {e}");
+    }
     // What was claimed in the meantime. Money is looked at only after a round without any, so
     // that a refusal is not tried again and again.
     let owed = profile::load(ctx, player)?.owed;

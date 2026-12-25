@@ -28,7 +28,7 @@ There are three: `rewards.daily`, `rewards.weekly` and `rewards.monthly`.
 
 | Key | Meaning |
 |---|---|
-| `enabled` | Switches the reward off and on |
+| `enabled` | Switches the reward off and on. Missing means on; a value other than `true` or `false` (also `yes`/`no`, `on`/`off`) switches it off and is named in the server log |
 | `cooldown-hours` | Wait between two claims (at least 1) |
 | `available-on-first-join` | `false`: a new player first waits a whole cooldown |
 | `slot` | Slot in the menu, 0 to 35, not 4. The three must differ |

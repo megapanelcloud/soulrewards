@@ -7,6 +7,7 @@ use soulshale_plugin::{Player, Uuid};
 
 use super::{BACK_SLOT, Button, CLOSE_SLOT, Kind, frame};
 use crate::game::{effects, profile};
+use crate::logic::state::State;
 use crate::state::{Catalog, Core};
 
 /// One switch.
@@ -51,7 +52,7 @@ impl Setting {
             && subject.has_permission(&format!("soulrewards.settings.{}", self.id().to_ascii_lowercase()))?)
     }
 
-    fn get(self, catalog: &Catalog, state: &crate::logic::state::State) -> bool {
+    fn get(self, catalog: &Catalog, state: &State) -> bool {
         match self {
             Setting::Notify => state.notify.unwrap_or(catalog.settings.notify_default),
             Setting::Auto => state.auto.unwrap_or(catalog.settings.auto_default),
@@ -79,6 +80,34 @@ pub fn toggle(core: &Core, ctx: &Ctx<'_>, player: Uuid, setting: Setting) -> Res
     Player::new(player).send(lang.message(player, key, &[("setting", &name)]))
 }
 
+/// The button of a setting as it stands.
+fn switch(catalog: &Catalog, player: Uuid, setting: Setting, state: &State) -> Result<Button> {
+    let lang = &catalog.lang;
+    let on = setting.get(catalog, state);
+    let allowed = setting.allowed(player)?;
+    let item = match (allowed, on) {
+        (false, _) => "minecraft:barrier",
+        (true, true) => "minecraft:lime_dye",
+        (true, false) => "minecraft:gray_dye",
+    };
+    let status = if !allowed {
+        "setting-locked"
+    } else if on {
+        "setting-on"
+    } else {
+        "setting-off"
+    };
+    let key = setting.key();
+    let lore = [
+        lang.raw(&format!("{key}-lore-1"), &[]),
+        lang.raw(&format!("{key}-lore-2"), &[]),
+        String::new(),
+        lang.raw(status, &[]),
+    ];
+    let name = lang.raw(&format!("{key}-name"), &[]);
+    Ok(Button::new(player, item, &name, &lore, allowed && on))
+}
+
 /// Opens the settings.
 pub fn show(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid) -> Result<()> {
     let catalog = core.catalog();
@@ -86,29 +115,7 @@ pub fn show(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid) -> Result<()> {
     let state = profile::open(&catalog, ctx, player)?;
     let mut menu = frame(Text::mini(&lang.raw("settings-title", &[])))?;
     for (setting, slot) in SWITCHES {
-        let on = setting.get(&catalog, &state);
-        let allowed = setting.allowed(player)?;
-        let item = match (allowed, on) {
-            (false, _) => "minecraft:barrier",
-            (true, true) => "minecraft:lime_dye",
-            (true, false) => "minecraft:gray_dye",
-        };
-        let status = if !allowed {
-            "setting-locked"
-        } else if on {
-            "setting-on"
-        } else {
-            "setting-off"
-        };
-        let key = setting.key();
-        let lore = [
-            lang.raw(&format!("{key}-lore-1"), &[]),
-            lang.raw(&format!("{key}-lore-2"), &[]),
-            String::new(),
-            lang.raw(status, &[]),
-        ];
-        let name = lang.raw(&format!("{key}-name"), &[]);
-        menu = menu.set(slot, Button::new(player, item, &name, &lore, allowed && on).stack()?);
+        menu = menu.set(slot, switch(&catalog, player, setting, &state)?.stack()?);
     }
     let back = Button::new(player, "minecraft:arrow", &lang.raw("back-name", &[]), &[], false).stack()?;
     let close = Button::new(player, "minecraft:barrier", &lang.raw("close-name", &[]), &[], false).stack()?;
@@ -118,7 +125,7 @@ pub fn show(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid) -> Result<()> {
 }
 
 /// A click in the settings.
-pub fn click(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, slot: u32) -> Result<()> {
+pub fn click(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, serial: u64, slot: u32) -> Result<()> {
     if slot == BACK_SLOT {
         return super::rewards::show(core, ctx, player);
     }
@@ -130,5 +137,9 @@ pub fn click(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, slot: u32) -> Result
         return Ok(());
     }
     toggle(core, ctx, player, setting)?;
-    show(core, ctx, player)
+    // Only this button changed; opening the whole menu anew at every click would cost ticks.
+    let catalog = core.catalog();
+    let state = profile::load(ctx, player)?;
+    let button = switch(&catalog, player, setting, &state)?;
+    super::set(core, ctx, player, serial, slot, &button.stack()?)
 }

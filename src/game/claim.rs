@@ -182,6 +182,8 @@ pub fn claim(
     let left = deliver::deliver(core, ctx, player)?;
     // Also when nothing could be handed out: the claim itself.
     profile::save_later(core, player);
+    // Before the messages, which may show the plugin's own placeholders.
+    remember(core, ctx, player)?;
     // Messages may show the name; it is not markup.
     let safe = escape(&name);
     let shown = [("player", safe.as_str()), ("uuid", uuid.as_str()), ("type", reward.id())];
@@ -194,7 +196,6 @@ pub fn claim(
             announce(&catalog, player, reward, is_premium)?;
         }
     }
-    remember(core, ctx, player)?;
     Ok(Ok(left))
 }
 

@@ -114,6 +114,20 @@ impl Reader<'_> {
         self.value(map, key, default, yaml::flag)
     }
 
+    /// On unless the file says otherwise. A value that is neither on nor off counts as off:
+    /// whoever wrote it most likely meant to switch the reward off.
+    fn enabled(&mut self, map: &Yaml, place: &str) -> bool {
+        let node = &map["enabled"];
+        if node.is_badvalue() {
+            return true;
+        }
+        yaml::flag(node).unwrap_or_else(|| {
+            self.problems
+                .push(format!("config.yml: {place}.enabled is not true or false, the reward is off"));
+            false
+        })
+    }
+
     fn number(&mut self, map: &Yaml, key: &str, default: u32, most: u32) -> u32 {
         self.value(map, key, default, |v| yaml::count(v, most))
     }
@@ -172,7 +186,7 @@ impl Reader<'_> {
             slot = fallback_slot;
         }
         let def = RewardDef {
-            enabled: self.flag(map, "enabled", true),
+            enabled: self.enabled(map, &place),
             cooldown: u64::from(hours) * HOUR,
             open_on_first_join: self.flag(map, "available-on-first-join", reward == Reward::Daily),
             slot,
@@ -280,6 +294,18 @@ mod tests {
         assert!(settings.announce);
         assert!(problems.len() >= 5, "{problems:?}");
         assert!(Settings::read("rewards: [", &mut problems).is_err());
+    }
+
+    #[test]
+    fn a_mistyped_switch_turns_the_reward_off() {
+        let mut problems = Vec::new();
+        let text = "rewards:\n  daily: {enabled: fasle, rewards: ['[levels] 1']}\n  \
+                    weekly: {rewards: ['[levels] 1']}\n  monthly: {enabled: 'yes', rewards: ['[levels] 1']}\n";
+        let settings = Settings::read(text, &mut problems).unwrap();
+        assert!(!settings.reward(Reward::Daily).enabled);
+        assert!(settings.reward(Reward::Weekly).enabled);
+        assert!(settings.reward(Reward::Monthly).enabled);
+        assert_eq!(problems, ["config.yml: rewards.daily.enabled is not true or false, the reward is off"]);
     }
 
     #[test]

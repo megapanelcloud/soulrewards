@@ -61,7 +61,7 @@ pub fn open(catalog: &Catalog, ctx: &Ctx<'_>, player: Uuid) -> Result<State> {
 }
 
 /// Ticks before a save that was asked for.
-const SAVE_TICKS: u64 = 4;
+pub const SAVE_TICKS: u32 = 4;
 
 /// Asks the server to save the player a few ticks from now, after the last request: whatever
 /// another plugin puts on the player right after a payment is then in the file too.
@@ -69,7 +69,7 @@ pub fn save_later(core: &Arc<Core>, player: Uuid) {
     let serial = core.serial();
     lock(&core.saves).insert(id(player), serial);
     let core = Arc::clone(core);
-    let task = scheduler::run_on(Owner::of_entity(player), SAVE_TICKS, move |ctx| {
+    let task = scheduler::run_on(Owner::of_entity(player), u64::from(SAVE_TICKS), move |ctx| {
         let latest = {
             let mut saves = lock(&core.saves);
             let latest = saves.get(&id(player)) == Some(&serial);
@@ -102,6 +102,11 @@ fn saved_revision(data: &[u8]) -> Option<u64> {
 /// Whether the player's file on disk holds this change or a newer one.
 pub fn on_disk(player: Uuid, revision: u64) -> Result<bool> {
     let player = OfflinePlayer::of(player);
+    // Asked first because it costs next to nothing: reading the whole file at every tick of a
+    // save would not.
+    if !player.data_on_disk()? {
+        return Ok(false);
+    }
     let shown = player.saved_data()?.is_some_and(|data| saved_revision(&data) >= Some(revision));
     // Asked after the read: what was read, or something newer, then survives a kill.
     Ok(shown && player.data_on_disk()?)

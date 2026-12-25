@@ -194,7 +194,7 @@ pub fn on_click(core: &Arc<Core>, ctx: &Ctx<'_>, e: &mut ClickEvent<'_>) -> Resu
         }
         match kind {
             Kind::Rewards => rewards::click(&core, ctx, player, serial, slot),
-            Kind::Settings => settings::click(&core, ctx, player, slot),
+            Kind::Settings => settings::click(&core, ctx, player, serial, slot),
         }
     })?;
     Ok(())
