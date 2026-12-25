@@ -80,7 +80,10 @@ pub fn check(catalog: &mut Catalog, problems: &mut Vec<String>) {
             [(&mut def.icon, "minecraft:chest_minecart"), (&mut def.claimed_icon, "minecraft:minecart")]
         {
             if !find(icon) {
-                problems.push(format!("config.yml: {}: there is no item {icon}", reward.id()));
+                // Empty only while `config.yml` is unreadable, which is reported already.
+                if !icon.is_empty() {
+                    problems.push(format!("config.yml: {}: there is no item {icon}", reward.id()));
+                }
                 fallback.clone_into(icon);
             }
         }
