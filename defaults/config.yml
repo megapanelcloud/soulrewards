@@ -1,0 +1,119 @@
+# SoulRewards. After a change: /reward reload
+config-version: 1
+
+# en_us or de_de. The texts are in lang/ and can be changed there.
+language: en_us
+
+# Minutes a player must have played on this server before the first claim; 0 switches it off.
+# Keeps fresh second accounts from farming rewards. Bypass: soulrewards.bypass.playtime
+required-play-minutes: 30
+
+# Refuse a claim whose items do not fit. With false (or soulrewards.bypass.freeslots) the
+# claim goes through and what does not fit waits until there is room.
+check-free-slots: true
+
+# No claims and no reminders in these worlds, e.g. minecraft:the_nether
+disabled-worlds: []
+
+# Tell everyone when a player collects a reward from the menu or with a command.
+announce: true
+
+# Keep the menu open after a claim from the menu.
+keep-menu-open: true
+
+# Show the settings button in the menu.
+settings-button: true
+
+join:
+  # Seconds after joining before the reminder or the automatic claim.
+  delay-seconds: 3
+  # Players can change both for themselves with /reward settings.
+  notify-by-default: true
+  auto-claim-by-default: false
+
+# Sound ids; leave one empty to switch it off.
+sounds:
+  menu-open: minecraft:block.chest.open
+  claim: minecraft:entity.player.levelup
+  unavailable: minecraft:block.note_block.bass
+  reminder: minecraft:block.note_block.pling
+
+# Reward lines:
+#   [item] <item id> <count>        given into the inventory
+#   [money] <amount>                paid through the economy (e.g. SoulBasics)
+#   [levels] <levels>               experience levels
+#   [console] <command>             run by the console; %player%, %uuid%
+#   [player] <command>              run as the player
+#   [message] <text>                chat message; | starts a new line
+#   [actionbar] <text>
+#   [title] <text>   [subtitle] <text>
+#   [sound] <sound id>
+#   [firework] type:ball_large, colors:{FF8800;FFDD00}, power:1
+# Texts use MiniMessage. %player% and %type% work in them too.
+rewards:
+  daily:
+    enabled: true
+    cooldown-hours: 24
+    # false: a new player first waits a whole cooldown.
+    available-on-first-join: true
+    # Slot in the menu (0 to 35).
+    slot: 20
+    icon: minecraft:chest_minecart
+    claimed-icon: minecraft:minecart
+    # Lines that describe the reward in the menu. Empty: built from the lines below.
+    description: []
+    rewards:
+      - "[item] minecraft:iron_ingot 8"
+      - "[item] minecraft:gold_ingot 2"
+      - "[levels] 1"
+      - "[actionbar] <green>Daily reward collected"
+    # Used instead with soulrewards.daily.premium
+    premium-rewards:
+      - "[item] minecraft:iron_ingot 16"
+      - "[item] minecraft:gold_ingot 4"
+      - "[levels] 2"
+      - "[actionbar] <gold>Premium daily reward collected"
+
+  weekly:
+    enabled: true
+    cooldown-hours: 168
+    available-on-first-join: false
+    slot: 22
+    icon: minecraft:ender_chest
+    claimed-icon: minecraft:minecart
+    description: []
+    rewards:
+      - "[item] minecraft:diamond 2"
+      - "[item] minecraft:emerald 1"
+      - "[levels] 3"
+      - "[title] <gold>Weekly reward"
+      - "[subtitle] <gray>Come back in seven days"
+    premium-rewards:
+      - "[item] minecraft:diamond 4"
+      - "[item] minecraft:emerald 2"
+      - "[levels] 6"
+      - "[title] <gold>Premium weekly reward"
+      - "[subtitle] <gray>Come back in seven days"
+
+  monthly:
+    enabled: true
+    cooldown-hours: 720
+    available-on-first-join: false
+    slot: 24
+    icon: minecraft:purple_shulker_box
+    claimed-icon: minecraft:minecart
+    description: []
+    rewards:
+      - "[item] minecraft:diamond 8"
+      - "[item] minecraft:iron_ingot 32"
+      - "[item] minecraft:gold_ingot 16"
+      - "[levels] 10"
+      - "[title] <aqua>Monthly reward"
+      - "[firework] type:ball_large, colors:{55FFFF;FFFFFF}, power:1"
+    premium-rewards:
+      - "[item] minecraft:diamond 16"
+      - "[item] minecraft:iron_ingot 64"
+      - "[item] minecraft:gold_ingot 32"
+      - "[levels] 20"
+      - "[title] <aqua>Premium monthly reward"
+      - "[firework] type:star, colors:{FF55FF;FFDD00}, power:1"

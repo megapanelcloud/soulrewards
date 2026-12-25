@@ -1,0 +1,11 @@
+id = "soulrewards"
+name = "SoulRewards"
+version = "0.1.0"
+api = "1.0"
+library = "soulrewards"
+threading = "concurrent"
+sleep-safe = true
+soft-depends = ["soulbasics", "soulshale-placeholders"]
+uses = ["files"]
+description = "Daily, weekly and monthly rewards that players collect from a menu."
+authors = ["MegaPanel", "Revivalo (original DailyRewards)"]

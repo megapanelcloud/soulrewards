@@ -1,0 +1,12 @@
+//! Rules without SDK calls. Knows nothing of the other modules.
+
+pub mod action;
+pub mod claim;
+pub mod firework;
+pub mod money;
+pub mod resets;
+pub mod reward;
+pub mod room;
+pub mod state;
+pub mod text;
+pub mod yaml;

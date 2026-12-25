@@ -1,0 +1,6 @@
+#:schema https://soulshale.org/schemas/soulshale-plugin-1.json
+format = 1
+name = "SoulRewards"
+description = "Daily, weekly and monthly rewards: players collect them from a menu. A native port of DailyRewards."
+image = "docs/images/icon.png"
+category = "gameplay"
