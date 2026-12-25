@@ -93,8 +93,8 @@ pub fn welcome(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid) -> Result<()> {
     let state = profile::open(&catalog, ctx, player)?;
     let waiting = !state.owed.is_empty();
     let left = deliver::deliver(core, ctx, player)?;
-    if waiting && left.gave {
-        Player::new(player).send(catalog.lang.message(player, "delivered", &[]))?;
+    if waiting {
+        deliver::tell_arrived(core, player, left)?;
     }
     claim::remember(core, ctx, player)?;
     let settings = &catalog.settings;

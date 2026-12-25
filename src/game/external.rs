@@ -10,10 +10,10 @@ use std::sync::Arc;
 
 use soulshale_plugin::prelude::*;
 use soulshale_plugin::services::{Economy, Refusal};
-use soulshale_plugin::{ErrorCode, Player, Sender, Uuid, scheduler};
+use soulshale_plugin::{ErrorCode, OfflinePlayer, Player, Sender, Uuid, scheduler};
 
 use crate::game::deliver::{self, Left};
-use crate::game::{join, profile};
+use crate::game::{disk, join, profile};
 use crate::logic::money;
 use crate::logic::state::{Command, Owed};
 use crate::logic::text::uuid as uuid_text;
@@ -33,6 +33,10 @@ const STRUCK_LOOKS: u32 = 20;
 /// What waits for the player's file.
 #[derive(Debug, Default)]
 pub struct Waiting {
+    /// Tells this entry from an earlier one of the player, for an answer that comes late.
+    serial: u64,
+    /// The player was told nothing yet and hears when something has arrived.
+    tell: bool,
     /// The change of the record the file has to show.
     revision: u64,
     /// What has been struck; `None` while the record still owes it.
@@ -94,54 +98,93 @@ pub fn start(core: &Arc<Core>, player: Uuid, owed: &Owed, revision: u64) -> Resu
     if owed.commands.is_empty() && !loose_money(owed) {
         return Ok(false);
     }
+    let serial = core.serial();
     {
         let mut all = lock(&core.external);
         if all.contains_key(&id(player)) {
             return Ok(false);
         }
-        all.insert(id(player), Waiting { revision, ..Waiting::default() });
+        all.insert(id(player), Waiting { serial, revision, ..Waiting::default() });
     }
     profile::save_later(core, player);
-    look_later(core, player, 1)?;
+    look_later(core, player, serial, 1)?;
     Ok(true)
 }
 
-fn look_later(core: &Arc<Core>, player: Uuid, ticks: u64) -> Result<()> {
+/// Says "arrived" once what is on its way has been paid or run: it was waiting and nothing of it
+/// has reached the player yet.
+pub fn tell_when_done(core: &Core, player: Uuid) {
+    if let Some(waiting) = lock(&core.external).get_mut(&id(player)) {
+        waiting.tell = true;
+    }
+}
+
+/// Nothing keeps looking after an error: what was struck goes back, the next delivery starts
+/// over.
+fn kept(core: &Core, ctx: &Ctx<'_>, player: Uuid, done: Result<()>) -> Result<()> {
+    if done.is_err() {
+        restore(core, ctx, player)?;
+    }
+    done
+}
+
+fn look_later(core: &Arc<Core>, player: Uuid, serial: u64, ticks: u64) -> Result<()> {
     let core = Arc::clone(core);
     scheduler::run_on(Owner::of_entity(player), ticks, move |ctx| {
-        let done = look(&core, ctx, player);
-        if done.is_err() {
-            // Nothing keeps looking: what was struck goes back, the next delivery starts over.
-            restore(&core, ctx, player)?;
-        }
-        done
+        kept(&core, ctx, player, look(&core, ctx, player, serial))
     })?;
     Ok(())
 }
 
-fn look(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid) -> Result<()> {
-    let found = lock(&core.external).get(&id(player)).map(|w| (w.revision, w.taken.is_some(), w.looks));
-    let Some((revision, struck, looks)) = found else {
+/// The revision the file has to show, whether it is struck and how often it was looked for;
+/// `None` once this entry is gone.
+fn entry(core: &Core, player: Uuid, serial: u64) -> Option<(u64, bool, u32)> {
+    let all = lock(&core.external);
+    let waiting = all.get(&id(player)).filter(|w| w.serial == serial)?;
+    Some((waiting.revision, waiting.taken.is_some(), waiting.looks))
+}
+
+fn look(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, serial: u64) -> Result<()> {
+    let Some((revision, struck, looks)) = entry(core, player, serial) else {
         return Ok(());
     };
     // The first save cannot have run yet: not worth reading the file. A strike may be on disk
     // at once, with a save already under way, and is looked for from the first tick.
     let early = !struck && looks + 1 < profile::SAVE_TICKS;
-    if early || !profile::on_disk(player, revision).unwrap_or(false) {
-        return missing(core, ctx, player);
+    // Costs next to nothing, unlike reading the file, which is done in the background.
+    if early || !OfflinePlayer::of(player).data_on_disk().unwrap_or(false) {
+        return missing(core, ctx, player, serial);
     }
-    if !struck {
-        return strike(core, ctx, player);
+    let asked = disk::ask(core, player, revision, move |core, ctx, shown| {
+        // Meanwhile the player may have left or the entry may have changed.
+        let current = entry(core, player, serial).is_some_and(|(now, ..)| now == revision);
+        if !current {
+            return Ok(());
+        }
+        let done = if shown { found(core, ctx, player, serial) } else { missing(core, ctx, player, serial) };
+        kept(core, ctx, player, done)
+    })?;
+    if asked {
+        return Ok(());
+    }
+    // Others are being read: not counted as a look.
+    look_later(core, player, serial, 1)
+}
+
+/// The file shows the record: strike what it owes, or run what is struck.
+fn found(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, serial: u64) -> Result<()> {
+    if entry(core, player, serial).is_some_and(|(_, struck, _)| !struck) {
+        return strike(core, ctx, player, serial);
     }
     let waited = lock(&core.external).remove(&id(player));
-    match waited.and_then(|w| w.taken) {
-        Some(taken) => run(core, ctx, player, taken),
-        None => Ok(()),
+    match waited.map(|w| (w.taken, w.tell)) {
+        Some((Some(taken), tell)) => run(core, ctx, player, taken, tell),
+        _ => Ok(()),
     }
 }
 
 /// The record that owes is safely there: takes it out and saves that.
-fn strike(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid) -> Result<()> {
+fn strike(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, serial: u64) -> Result<()> {
     let mut state = profile::load(ctx, player)?;
     let alive = ctx.entity(player).health().is_ok_and(|health| health > 0.0);
     let loose = loose_money(&state.owed);
@@ -162,11 +205,11 @@ fn strike(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid) -> Result<()> {
         waiting.looks = 0;
     }
     profile::save_later(core, player);
-    look_later(core, player, 1)
+    look_later(core, player, serial, 1)
 }
 
 /// The file does not show the record yet.
-fn missing(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid) -> Result<()> {
+fn missing(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, serial: u64) -> Result<()> {
     let (looks, limit, struck) = match lock(&core.external).get_mut(&id(player)) {
         Some(w) => {
             w.looks += 1;
@@ -175,10 +218,10 @@ fn missing(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid) -> Result<()> {
         None => return Ok(()),
     };
     if struck && looks >= limit {
-        return put_back(core, ctx, player);
+        return put_back(core, ctx, player, serial);
     }
     if struck || looks < QUICK_LOOKS {
-        return look_later(core, player, 1);
+        return look_later(core, player, serial, 1);
     }
     // A save that failed is asked for again now and then.
     let slow = looks - QUICK_LOOKS;
@@ -191,12 +234,12 @@ fn missing(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid) -> Result<()> {
     if slow % RESAVE == RESAVE - 1 {
         profile::save_later(core, player);
     }
-    look_later(core, player, SLOW_TICKS)
+    look_later(core, player, serial, SLOW_TICKS)
 }
 
 /// A strike that does not reach the disk is undone before a crash could keep it, and tried
 /// again once the record is on disk.
-fn put_back(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid) -> Result<()> {
+fn put_back(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, serial: u64) -> Result<()> {
     let taken = lock(&core.external).get_mut(&id(player)).and_then(|w| w.taken.take());
     let Some(taken) = taken else {
         return Ok(());
@@ -210,10 +253,11 @@ fn put_back(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid) -> Result<()> {
         waiting.failures += 1;
     }
     profile::save_later(core, player);
-    look_later(core, player, 1)
+    look_later(core, player, serial, 1)
 }
 
-fn run_command(ctx: &Ctx<'_>, player: Uuid, command: &Command) -> Result<()> {
+/// Whether the command did something.
+fn run_command(ctx: &Ctx<'_>, player: Uuid, command: &Command) -> Result<bool> {
     let world = ctx.entity(player).location()?.world;
     let sender = if command.as_player { Sender::Player(player) } else { Sender::Console };
     let result = ctx.world(world).run_command(sender, &command.line)?;
@@ -224,29 +268,44 @@ fn run_command(ctx: &Ctx<'_>, player: Uuid, command: &Command) -> Result<()> {
             command.line
         );
     }
-    Ok(())
+    Ok(result.parsed > 0)
 }
 
 /// Runs what was struck and is now safely recorded.
-fn run(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, taken: Owed) -> Result<()> {
+fn run(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, taken: Owed, tell: bool) -> Result<()> {
     let paid_money = taken.money > 0;
     let mut waits = 0;
-    if paid_money && matches!(pay(player, taken.money), Paid::Waiting) {
-        let mut state = profile::load(ctx, player)?;
-        state.owed.money = state.owed.money.saturating_add(taken.money);
-        profile::store(ctx, player, &mut state)?;
-        waits = state.owed.money;
+    let mut arrived = false;
+    if paid_money {
+        match pay(player, taken.money) {
+            Paid::Done => arrived = true,
+            Paid::Unknown => {}
+            Paid::Waiting => {
+                let mut state = profile::load(ctx, player)?;
+                state.owed.money = state.owed.money.saturating_add(taken.money);
+                profile::store(ctx, player, &mut state)?;
+                waits = state.owed.money;
+            }
+        }
     }
     for command in &taken.commands {
-        if let Err(e) = run_command(ctx, player, command) {
-            soulshale_plugin::warn!("a reward command failed: {}: {e}", command.line);
+        match run_command(ctx, player, command) {
+            Ok(ran) => arrived |= ran,
+            Err(e) => soulshale_plugin::warn!("a reward command failed: {}: {e}", command.line),
         }
     }
     profile::save_later(core, player);
     // After the commands: a message that fails must not keep them from running.
     let left = Left { money: waits, ..Left::default() };
-    if let Err(e) = join::tell_waiting(&core.catalog(), player, left) {
-        soulshale_plugin::debug!("could not tell a player about waiting money: {e}");
+    // Not beside "your money waits": the two read as a contradiction.
+    let told = if tell && arrived && waits == 0 {
+        let text = core.catalog().lang.message(player, "delivered", &[]);
+        Player::new(player).send(text)
+    } else {
+        join::tell_waiting(&core.catalog(), player, left)
+    };
+    if let Err(e) = told {
+        soulshale_plugin::debug!("could not tell a player about waiting rewards: {e}");
     }
     // What was claimed in the meantime. Money is looked at only after a round without any, so
     // that a refusal is not tried again and again.

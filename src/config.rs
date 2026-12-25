@@ -24,6 +24,8 @@ pub struct RewardDef {
     pub enabled: bool,
     /// Milliseconds from one claim to the next.
     pub cooldown: u64,
+    /// `false` when `cooldown-hours` cannot be used and the default stands in.
+    pub cooldown_sure: bool,
     /// A new player may claim at once.
     pub open_on_first_join: bool,
     /// Its slot in the menu.
@@ -175,11 +177,14 @@ impl Reader<'_> {
         let map = &root["rewards"][reward.id()];
         let place = format!("rewards.{}", reward.id());
         let hours = [24, 168, 720].get(reward.index()).copied().unwrap_or(24);
+        let problems = self.problems.len();
         let mut hours = self.number(map, "cooldown-hours", hours, MOST_HOURS);
         if hours == 0 {
             self.problems.push(format!("config.yml: {place}.cooldown-hours must be at least 1"));
             hours = 1;
         }
+        // Saved waits are cut to the cooldown only when it is what the file means.
+        let cooldown_sure = self.problems.len() == problems;
         let mut slot = self.number(map, "slot", fallback_slot, REWARD_SLOTS);
         if slot >= REWARD_SLOTS || slot == INFO_SLOT {
             self.problems.push(format!("config.yml: {place}.slot must be 0 to 35 and not 4"));
@@ -188,6 +193,7 @@ impl Reader<'_> {
         let def = RewardDef {
             enabled: self.enabled(map, &place),
             cooldown: u64::from(hours) * HOUR,
+            cooldown_sure,
             open_on_first_join: self.flag(map, "available-on-first-join", reward == Reward::Daily),
             slot,
             icon: self.item(map, "icon", "minecraft:chest_minecart"),
@@ -288,6 +294,9 @@ mod tests {
                     weekly: {slot: 20, rewards: ['[levels] 1']}\nannounce: maybe\n";
         let settings = Settings::read(text, &mut problems).unwrap();
         assert_eq!(settings.reward(Reward::Daily).cooldown, HOUR);
+        // Saved waits are not cut to a stand-in value.
+        assert!(!settings.reward(Reward::Daily).cooldown_sure);
+        assert!(settings.reward(Reward::Weekly).cooldown_sure);
         assert_eq!(settings.reward(Reward::Daily).actions.len(), 1);
         assert!(!settings.reward(Reward::Monthly).enabled);
         assert_eq!(settings.reward(Reward::Weekly).slot, 22);

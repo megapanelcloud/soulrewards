@@ -72,6 +72,7 @@ impl ConcurrentPlugin for SoulRewards {
     }
 
     fn disable(&self, ctx: &Ctx<'_>) -> Result<()> {
+        self.core.reads.stop();
         external::restore_all(&self.core, ctx);
         menus::close_all(&self.core, ctx);
         self.core.storage.flush();

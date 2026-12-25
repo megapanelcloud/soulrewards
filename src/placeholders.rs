@@ -7,7 +7,7 @@ use soulshale_plugin::Uuid;
 use soulshale_plugin::services::{self, ServicePriority};
 
 use crate::logic::reward::Reward;
-use crate::logic::text::time_left;
+use crate::logic::text::{fill_foreign, time_left};
 use crate::state::{Core, Snapshot, id, lock, now};
 
 /// `available` and `cooldown_<daily|weekly|monthly>`.
@@ -30,8 +30,9 @@ pub fn shown(player: Option<Uuid>, markup: String) -> String {
     if !markup.contains('%') {
         return markup;
     }
-    // Without a provider plugin the text stays as written.
-    services::resolve_placeholders(player, &markup).unwrap_or(markup)
+    // One by one, so that each value can be made harmless. Without a provider plugin the text
+    // stays as written.
+    fill_foreign(&markup, |namespace, params| services::placeholder(namespace, params, player).ok().flatten())
 }
 
 /// Offers the values; without them the plugin works as well.

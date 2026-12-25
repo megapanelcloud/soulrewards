@@ -133,6 +133,7 @@ pub fn show(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid) -> Result<()> {
         let settings = Button::new(player, "minecraft:comparator", &name, &lore, false);
         menu = menu.set(SETTINGS_SLOT, settings.stack()?);
     }
+    claim::remember(core, ctx, player)?;
     let serial = super::open(core, ctx, player, &menu, Kind::Rewards)?;
     remember(core, player, buttons);
     refresh_later(core, player, serial)

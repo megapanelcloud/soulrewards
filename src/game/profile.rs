@@ -42,7 +42,7 @@ pub fn store(ctx: &Ctx<'_>, player: Uuid, state: &mut State) -> Result<()> {
     ctx.entity(player).put_data(KEY, state.encode())
 }
 
-/// Loads it and notes a new player's first visit.
+/// Loads it, notes a new player's first visit and cuts waits that are too long.
 pub fn open(catalog: &Catalog, ctx: &Ctx<'_>, player: Uuid) -> Result<State> {
     let mut state = load(ctx, player)?;
     let mut new = false;
@@ -53,6 +53,9 @@ pub fn open(catalog: &Catalog, ctx: &Ctx<'_>, player: Uuid) -> Result<State> {
             continue;
         }
         new |= claim::start(&mut state, reward, def.open_on_first_join, def.cooldown, now());
+        if def.cooldown_sure {
+            new |= claim::shorten(&mut state, reward, def.cooldown, now());
+        }
     }
     if new {
         store(ctx, player, &mut state)?;

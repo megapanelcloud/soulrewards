@@ -1,5 +1,6 @@
 //! When a reward may be claimed. Times are milliseconds since 1970, so neither time zones
-//! nor summer time move them. A clock that was turned back only makes the wait longer.
+//! nor summer time move them. No wait is longer than one cooldown from now, so that a clock
+//! that ran ahead does not lock a reward for longer.
 
 use crate::logic::action::Action;
 use crate::logic::reward::Reward;
@@ -92,6 +93,19 @@ pub fn start(state: &mut State, reward: Reward, open: bool, cooldown: u64, now: 
     true
 }
 
+/// Cuts a wait that is longer than a full cooldown from now: the clock ran ahead at the claim,
+/// or the cooldown has been shortened since. Never opens the reward earlier than a claim made
+/// now would. Returns whether something changed.
+pub fn shorten(state: &mut State, reward: Reward, cooldown: u64, now: u64) -> bool {
+    let slot = state.slot_mut(reward);
+    let longest = now.saturating_add(cooldown);
+    let too_long = slot.next.is_some_and(|next| next > longest);
+    if too_long {
+        slot.next = Some(longest);
+    }
+    too_long
+}
+
 /// Notes a claim.
 pub fn claimed(state: &mut State, reward: Reward, reset: u64, cooldown: u64, now: u64) {
     let slot = state.slot_mut(reward);
@@ -161,10 +175,20 @@ mod tests {
     }
 
     #[test]
-    fn a_clock_turned_back_never_opens_a_claimed_reward() {
+    fn no_wait_is_longer_than_a_cooldown_from_now() {
         let mut state = State::default();
-        claimed(&mut state, Reward::Daily, 0, DAY, 10 * DAY);
-        assert_eq!(left(&state, Reward::Daily, 0, DAY), 10 * DAY);
+        assert!(!shorten(&mut state, Reward::Daily, DAY, 1000));
+        // Claimed while the clock was a month ahead.
+        claimed(&mut state, Reward::Daily, 0, DAY, 31 * DAY);
+        assert_eq!(left(&state, Reward::Daily, 0, DAY), 31 * DAY);
+        assert!(shorten(&mut state, Reward::Daily, DAY, DAY));
+        assert_eq!(left(&state, Reward::Daily, 0, DAY), DAY);
+        assert_eq!(left(&state, Reward::Daily, 0, 2 * DAY - 1), 1);
+        // A shortened cooldown counts from now; a shorter wait stays as it is.
+        assert!(shorten(&mut state, Reward::Daily, DAY / 2, DAY));
+        assert_eq!(left(&state, Reward::Daily, 0, DAY), DAY / 2);
+        assert!(!shorten(&mut state, Reward::Daily, DAY, DAY));
+        assert_eq!(left(&state, Reward::Daily, 0, DAY), DAY / 2);
     }
 
     #[test]

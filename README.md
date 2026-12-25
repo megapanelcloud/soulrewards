@@ -5,7 +5,7 @@ Daily, weekly and monthly rewards that players collect from a menu, for
 the idea and feature set of [DailyRewards](https://github.com/Revivalo/DailyRewards) by Revivalo
 (MIT).
 
-**Version 0.1.1**, built against Soulshale `0.1.0-beta.39` for Minecraft `26.4.1` (plugin API
+**Version 0.1.2**, built against Soulshale `0.1.0-beta.39` for Minecraft `26.4.1` (plugin API
 `1.0`).
 
 <img src="docs/images/icon.png" width="96" alt="MegaPanel logo">

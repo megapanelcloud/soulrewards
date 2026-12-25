@@ -34,7 +34,7 @@ dependencies = [
 
 [[package]]
 name = "soulrewards"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "soulshale-plugin",
  "yaml-rust2",

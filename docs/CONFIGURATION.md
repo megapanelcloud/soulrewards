@@ -29,7 +29,7 @@ There are three: `rewards.daily`, `rewards.weekly` and `rewards.monthly`.
 | Key | Meaning |
 |---|---|
 | `enabled` | Switches the reward off and on. Missing means on; a value other than `true` or `false` (also `yes`/`no`, `on`/`off`) switches it off and is named in the server log |
-| `cooldown-hours` | Wait between two claims (at least 1) |
+| `cooldown-hours` | Wait between two claims (at least 1). A shorter value also cuts running waits |
 | `available-on-first-join` | `false`: a new player first waits a whole cooldown |
 | `slot` | Slot in the menu, 0 to 35, not 4. The three must differ |
 | `icon`, `claimed-icon` | Item ids for the menu |
@@ -53,7 +53,8 @@ There are three: `rewards.daily`, `rewards.weekly` and `rewards.monthly`.
 | `[firework] type:ball_large, colors:{FF8800;FFDD00}, power:1` | A firework at the player; it hurts nobody. Left out while someone online cannot see the player |
 
 Texts use [MiniMessage](https://docs.advntr.dev/minimessage/format.html) and may hold
-placeholders of other plugins.
+placeholders of other plugins. Their values are shown as written (no tags or colour codes) and
+shortened to 256 characters.
 
 In lines, `%player%` is the player's name, `%uuid%` the UUID and `%type%` the reward (`daily`,
 `weekly`, `monthly`). Placeholders of other plugins are not filled into commands.
@@ -93,7 +94,11 @@ While the player's data cannot be written (full disk, missing permission), comma
 another economy are not started. They wait in the record, and the server log says so.
 
 A claim's wait is stored as a point in time, so time zones and summer time do not move it. A
-server clock that was turned back only makes waits longer; `/reward reset` ends one.
+server clock that was turned back makes waits longer, but never longer than one `cooldown-hours`
+from now: the next time the player joins or opens the rewards, a longer wait is cut to that. This
+also ends locks left by a clock that ran ahead. The cut is saved, so a player who visits while
+the clock is far behind gets the reward that much earlier once the clock is right again. Nothing
+is cut while `cooldown-hours` cannot be read; `/reward reset` ends a wait at once.
 
 The record lives in the player's data file of the world. Deleting that file opens the rewards
 for that player again. `/reward reset` notes are kept in `plugins/soulrewards/resets.txt`; lines

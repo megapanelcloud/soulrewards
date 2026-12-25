@@ -60,6 +60,64 @@ pub fn escape(text: &str) -> String {
     text.replace('\\', "\\\\").replace('<', "\\<")
 }
 
+/// The longest value of another plugin's placeholder, in characters.
+const MAX_VALUE: usize = 256;
+
+/// A value of another plugin, which may be what a player typed: shortened, shown as written and
+/// without legacy colour codes, which would leave the whole line unread.
+#[must_use]
+pub fn foreign(value: &str) -> String {
+    let mut chars = value.chars();
+    let plain = std::iter::from_fn(|| {
+        let next = chars.next()?;
+        if next != '§' {
+            return Some(Some(next));
+        }
+        chars.next();
+        Some(None)
+    });
+    let mut short: String = plain.flatten().take(MAX_VALUE).collect();
+    // A backslash of the value must not take back the one that escapes a tag inside the quoted
+    // argument of another tag.
+    while short.contains("\\<") {
+        short = short.replace("\\<", "<");
+    }
+    escape(&short)
+}
+
+/// Fills in `%<namespace>_<params>%`, told apart as the server does it. `value` answers `None`
+/// for one nobody knows, which stays as written.
+#[must_use]
+pub fn fill_foreign(markup: &str, mut value: impl FnMut(&str, &str) -> Option<String>) -> String {
+    let mut out = String::with_capacity(markup.len() + 16);
+    let mut rest = markup;
+    while let Some(open) = rest.find('%') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        let Some(close) = after.find('%') else {
+            rest = &rest[open..];
+            break;
+        };
+        let inner = &after[..close];
+        let (namespace, params) = inner.split_once('_').unwrap_or((inner, ""));
+        // Stricter than "no space", so that the `%` of `50%<gray>%a_b%` does not swallow the
+        // placeholder after it.
+        let named = |b: u8| b.is_ascii_alphanumeric() || b"-.".contains(&b);
+        if namespace.is_empty() || !namespace.bytes().all(named) {
+            out.push('%');
+            rest = after;
+            continue;
+        }
+        match value(namespace, params) {
+            Some(found) => out.push_str(&foreign(&found)),
+            None => out.push_str(&rest[open..=open + close + 1]),
+        }
+        rest = &after[close + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The words of `MiniMessage` markup without its tags, for the console.
 #[must_use]
 pub fn strip(markup: &str) -> String {
@@ -151,6 +209,19 @@ mod tests {
         assert_eq!(fill_percent("%a% 50% %b%", &[("a", "%b%"), ("b", "2")]), "%b% 50% 2");
         assert_eq!(escape("<red>x"), "\\<red>x");
         assert_eq!(strip("<red><hover:show_text:'<b>x'>Hi</hover> \\<you>"), "Hi <you>");
+    }
+
+    #[test]
+    fn values_of_other_plugins_cannot_add_tags() {
+        let nick = "<click:run_command:/op me>Bob";
+        let ask = |namespace: &str, params: &str| (namespace == "nick").then(|| format!("{nick}{params}"));
+        let line = fill_foreign("<gold>%nick_% won 50% of %other_x%, 100%", ask);
+        assert_eq!(line, "<gold>\\<click:run_command:/op me>Bob won 50% of %other_x%, 100%");
+        assert_eq!(strip(&line), format!("{nick} won 50% of %other_x%, 100%"));
+        assert_eq!(fill_foreign("50%<gray>%nick_% %nick%", ask), format!("50%<gray>\\{nick} \\{nick}"));
+        assert_eq!(foreign("\\<red>x"), "\\<red>x");
+        assert_eq!(foreign("§a[VIP] §lBo§"), "[VIP] Bo");
+        assert_eq!(foreign(&"<".repeat(1000)), "\\<".repeat(MAX_VALUE));
     }
 
     #[test]

@@ -9,6 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use soulshale_plugin::Uuid;
 
 use crate::config::Settings;
+use crate::game::disk::Reads;
 use crate::game::external::Waiting;
 use crate::game::items::ItemFacts;
 use crate::lang::Lang;
@@ -68,6 +69,8 @@ pub struct Core {
     pub sessions: Mutex<HashMap<u128, Session>>,
     /// Commands and money on their way out of a player's record.
     pub external: Mutex<HashMap<u128, Waiting>>,
+    /// Player files being read in the background.
+    pub reads: Reads,
     /// The latest request to save a player.
     pub saves: Mutex<HashMap<u128, u64>>,
     /// The fireworks of rewards: they hurt nobody.
@@ -124,6 +127,7 @@ impl Core {
             snapshots: Mutex::default(),
             sessions: Mutex::default(),
             external: Mutex::default(),
+            reads: Reads::default(),
             saves: Mutex::default(),
             fireworks: Mutex::default(),
             serial: AtomicU64::new(1),

@@ -126,10 +126,8 @@ fn claim_for(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, rewards: &[Reward], 
     }
     let mut left = deliver::deliver(core, ctx, player)?;
     // Something arrived or was said, so that "nothing to collect" would be wrong.
-    let mut answered = left.gave;
-    if left.gave {
-        subject.say(core, "delivered", &[])?;
-    }
+    let mut answered = left.gave();
+    deliver::tell_arrived(core, player, left)?;
     for &reward in rewards {
         let word = join::reward_name(&catalog, reward);
         match claim::claim(core, ctx, player, reward, Source::Asked)? {

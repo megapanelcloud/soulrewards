@@ -8,7 +8,7 @@
 use std::sync::Arc;
 
 use soulshale_plugin::prelude::*;
-use soulshale_plugin::{ItemStack, Uuid};
+use soulshale_plugin::{ItemStack, Player, Uuid};
 
 use crate::game::external::{self, Paid};
 use crate::game::{items, profile};
@@ -18,12 +18,22 @@ use crate::state::Core;
 /// What is left after a delivery.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Left {
-    /// Something was handed out or is on its way.
-    pub gave: bool,
+    /// Something reached the player.
+    pub arrived: bool,
+    /// Commands or money of another economy are on their way.
+    pub on_way: bool,
     /// Items wait for room.
     pub items: bool,
     /// Money waits for the economy.
     pub money: u64,
+}
+
+impl Left {
+    /// Something was handed out or is on its way.
+    #[must_use]
+    pub fn gave(self) -> bool {
+        self.arrived || self.on_way
+    }
 }
 
 /// Stacks while there is a free slot. Each is struck off before it is given.
@@ -61,7 +71,7 @@ fn give_levels(ctx: &Ctx<'_>, player: Uuid, state: &mut State) -> Result<bool> {
     Ok(true)
 }
 
-fn give_tied_money(ctx: &Ctx<'_>, player: Uuid, state: &mut State) -> Result<bool> {
+fn give_tied_money(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, state: &mut State) -> Result<bool> {
     let cents = state.owed.money;
     if cents == 0 || external::tied() != Some(true) {
         return Ok(false);
@@ -69,13 +79,29 @@ fn give_tied_money(ctx: &Ctx<'_>, player: Uuid, state: &mut State) -> Result<boo
     state.owed.money = 0;
     profile::store(ctx, player, state)?;
     match external::pay(player, cents) {
-        Paid::Done | Paid::Unknown => Ok(true),
+        Paid::Done => Ok(true),
+        // Never paid again, so the record without it has to get to the disk.
+        Paid::Unknown => {
+            profile::save_later(core, player);
+            Ok(false)
+        }
         Paid::Waiting => {
             state.owed.money = cents;
             profile::store(ctx, player, state)?;
             Ok(false)
         }
     }
+}
+
+/// Says "your waiting reward has arrived" after a delivery of what was waiting: now if something
+/// reached the player, else once what is on its way has.
+pub fn tell_arrived(core: &Core, player: Uuid, left: Left) -> Result<()> {
+    if left.arrived {
+        Player::new(player).send(core.catalog().lang.message(player, "delivered", &[]))?;
+    } else if left.on_way {
+        external::tell_when_done(core, player);
+    }
+    Ok(())
 }
 
 /// Hands out everything owed, as far as it goes, and saves a moment later. A dead player gets
@@ -90,12 +116,12 @@ pub fn deliver(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid) -> Result<Left> {
         left.items = !state.owed.items.is_empty();
         return Ok(left);
     }
-    left.gave |= give_items(ctx, player, &mut state)?;
-    left.gave |= give_levels(ctx, player, &mut state)?;
-    left.gave |= give_tied_money(ctx, player, &mut state)?;
+    left.arrived |= give_items(ctx, player, &mut state)?;
+    left.arrived |= give_levels(ctx, player, &mut state)?;
+    left.arrived |= give_tied_money(core, ctx, player, &mut state)?;
     left.items = !state.owed.items.is_empty();
-    left.gave |= external::start(core, player, &state.owed, state.revision)?;
-    if left.gave {
+    left.on_way = external::start(core, player, &state.owed, state.revision)?;
+    if left.gave() {
         profile::save_later(core, player);
     }
     // Money on its way to another economy does not wait for the player.
