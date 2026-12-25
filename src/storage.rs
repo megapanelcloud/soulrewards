@@ -84,6 +84,14 @@ impl Storage {
         Ok(read(&self.dir.join(RESETS))?.unwrap_or_default())
     }
 
+    /// Copies the resets file aside and returns the copy's name.
+    pub fn keep_resets(&self, stamp: u64) -> Result<String, String> {
+        let name = format!("{RESETS}.{stamp}.bak");
+        fs::copy(self.dir.join(RESETS), self.dir.join(&name))
+            .map_err(|e| format!("cannot keep a copy of {RESETS}: {e}"))?;
+        Ok(name)
+    }
+
     /// Saves the resets in the background; the last content given wins.
     pub fn save_resets(&self, text: String) {
         let Ok(mut writer) = self.writer.lock() else {

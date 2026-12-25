@@ -5,7 +5,7 @@ use std::sync::Arc;
 use soulshale_plugin::prelude::*;
 use soulshale_plugin::{Player, Uuid};
 
-use super::{BACK_SLOT, CLOSE_SLOT, Kind, frame, icon};
+use super::{BACK_SLOT, Button, CLOSE_SLOT, Kind, frame};
 use crate::game::{effects, profile};
 use crate::state::{Catalog, Core};
 
@@ -59,7 +59,7 @@ impl Setting {
     }
 }
 
-/// Flips a setting, saves it and says so.
+/// Flips a setting and says so.
 pub fn toggle(core: &Core, ctx: &Ctx<'_>, player: Uuid, setting: Setting) -> Result<()> {
     let catalog = core.catalog();
     let lang = &catalog.lang;
@@ -72,8 +72,8 @@ pub fn toggle(core: &Core, ctx: &Ctx<'_>, player: Uuid, setting: Setting) -> Res
         Setting::Notify => state.notify = Some(on),
         Setting::Auto => state.auto = Some(on),
     }
+    // The server saves it with the player; asking for that at every click would cost ticks.
     profile::store(ctx, player, &mut state)?;
-    profile::save(ctx, player);
     let name = lang.raw(&format!("setting-{}", setting.key()), &[]);
     let key = if on { "enabled" } else { "disabled" };
     Player::new(player).send(lang.message(player, key, &[("setting", &name)]))
@@ -108,10 +108,10 @@ pub fn show(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid) -> Result<()> {
             lang.raw(status, &[]),
         ];
         let name = lang.raw(&format!("{key}-name"), &[]);
-        menu = menu.set(slot, icon(player, item, &name, &lore, allowed && on)?);
+        menu = menu.set(slot, Button::new(player, item, &name, &lore, allowed && on).stack()?);
     }
-    let back = icon(player, "minecraft:arrow", &lang.raw("back-name", &[]), &[], false)?;
-    let close = icon(player, "minecraft:barrier", &lang.raw("close-name", &[]), &[], false)?;
+    let back = Button::new(player, "minecraft:arrow", &lang.raw("back-name", &[]), &[], false).stack()?;
+    let close = Button::new(player, "minecraft:barrier", &lang.raw("close-name", &[]), &[], false).stack()?;
     let menu = menu.set(BACK_SLOT, back).set(CLOSE_SLOT, close);
     super::open(core, ctx, player, &menu, Kind::Settings)?;
     Ok(())

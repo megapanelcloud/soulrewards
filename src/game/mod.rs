@@ -4,6 +4,7 @@
 pub mod claim;
 pub mod deliver;
 pub mod effects;
+pub mod external;
 pub mod items;
 pub mod join;
 pub mod profile;

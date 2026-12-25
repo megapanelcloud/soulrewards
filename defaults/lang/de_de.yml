@@ -9,6 +9,7 @@ unknown-setting: "<red>Diese Einstellung gibt es nicht. <gray>Nimm joinNotificat
 unknown-player: "<red>Ein Spieler <white>{player}</white> war noch nie hier."
 player-offline: "<red><white>{player}</white> ist nicht online."
 reloaded: "<green>Konfiguration neu geladen."
+reload-failed: "<red>config.yml ist nicht lesbar, die bisherigen Einstellungen bleiben. <gray>Mehr im Server-Log."
 reload-problems: "<yellow>Neu geladen mit {count} Problemen, siehe Server-Log."
 state-unreadable: "<red>Deine Belohnungsdaten sind nicht lesbar. <gray>Bitte sag dem Serverteam Bescheid."
 
@@ -40,6 +41,7 @@ status-permission: "<red>Für dich nicht freigeschaltet"
 status-world: "<red>In dieser Welt nicht verfügbar"
 status-room: "<yellow>Noch freie Inventarplätze nötig: <white>{slots}</white>"
 status-dead: "<red>Nicht, solange du tot bist"
+status-unreadable: "<red>Die Belohnungsdaten sind nicht lesbar"
 status-name: "<red>Dein Name kann diese Belohnung nicht erhalten"
 status-disabled: "<red>Nicht verfügbar"
 

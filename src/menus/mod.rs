@@ -39,17 +39,19 @@ pub enum Kind {
 }
 
 /// An open menu of the plugin.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Session {
     /// Tells the menus of one player apart.
     pub serial: u64,
     /// What it shows.
     pub kind: Kind,
+    /// The changing buttons as they were written last, by slot.
+    pub shown: Vec<(u32, Button)>,
 }
 
 /// Lines of names and lore are upright unless they ask for italics.
-fn upright(player: Uuid, markup: &str) -> Text {
-    Text::mini(&format!("<!italic>{}", placeholders::shown(Some(player), markup.to_owned())))
+fn upright(markup: &str) -> Text {
+    Text::mini(&format!("<!italic>{markup}"))
 }
 
 fn marked(stack: ItemStack) -> Result<ItemStack> {
@@ -61,18 +63,40 @@ fn is_marked(stack: &ItemStack) -> bool {
     !stack.is_empty() && stack.has_data(MARK).unwrap_or(false)
 }
 
-/// A button or icon with a name and lore. `%player%` in its texts is left to other plugins'
-/// placeholders.
-pub fn icon(player: Uuid, item: &str, name: &str, lore: &[String], glint: bool) -> Result<ItemStack> {
-    let mut meta = ItemMeta::new()
-        .name(upright(player, &fill_percent(name, &[])))
-        .lore(lore.iter().map(|line| upright(player, line)))
-        .hide("minecraft:attribute_modifiers")
-        .hide("minecraft:entity_data");
-    if glint {
-        meta = meta.glint(true);
+/// What a button or icon shows, with placeholders filled in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Button {
+    item: String,
+    name: String,
+    lore: Vec<String>,
+    glint: bool,
+}
+
+impl Button {
+    /// `%player%` in the texts is left to other plugins' placeholders.
+    #[must_use]
+    pub fn new(player: Uuid, item: &str, name: &str, lore: &[String], glint: bool) -> Button {
+        let filled = |text: &str| placeholders::shown(Some(player), text.to_owned());
+        Button {
+            item: item.to_owned(),
+            name: filled(&fill_percent(name, &[])),
+            lore: lore.iter().map(|line| filled(line)).collect(),
+            glint,
+        }
     }
-    marked(ItemStack::of(item, 1)?.with(&meta)?)
+
+    /// The stack that shows it.
+    pub fn stack(&self) -> Result<ItemStack> {
+        let mut meta = ItemMeta::new()
+            .name(upright(&self.name))
+            .lore(self.lore.iter().map(|line| upright(line)))
+            .hide("minecraft:attribute_modifiers")
+            .hide("minecraft:entity_data");
+        if self.glint {
+            meta = meta.glint(true);
+        }
+        marked(ItemStack::of(&self.item, 1)?.with(&meta)?)
+    }
 }
 
 /// An empty menu with its frame.
@@ -95,7 +119,7 @@ pub fn open(core: &Core, ctx: &Ctx<'_>, player: Uuid, menu: &Menu, kind: Kind) -
     let serial = core.serial();
     ctx.player(player).open(menu)?;
     // Set after opening: the close of a replaced menu has ended its session by then.
-    lock(&core.sessions).insert(id(player), Session { serial, kind });
+    lock(&core.sessions).insert(id(player), Session { serial, kind, shown: Vec::new() });
     let view = ctx.player(player).menu();
     let first = view.slot(0)?;
     first.put_data(MARK, core.token(serial))?;
@@ -103,17 +127,17 @@ pub fn open(core: &Core, ctx: &Ctx<'_>, player: Uuid, menu: &Menu, kind: Kind) -
     Ok(serial)
 }
 
-/// The player's session.
+/// The serial and kind of the player's session.
 #[must_use]
-pub fn session(core: &Core, player: Uuid) -> Option<Session> {
-    lock(&core.sessions).get(&id(player)).copied()
+pub fn session(core: &Core, player: Uuid) -> Option<(u64, Kind)> {
+    lock(&core.sessions).get(&id(player)).map(|s| (s.serial, s.kind))
 }
 
 /// Whether the player's open menu is the one of this session.
 #[must_use]
 pub fn owns(core: &Core, ctx: &Ctx<'_>, player: Uuid, serial: u64) -> bool {
     let token = core.token(serial);
-    session(core, player).is_some_and(|s| s.serial == serial)
+    session(core, player).is_some_and(|(open, _)| open == serial)
         && ctx.player(player).menu().slot(0).is_ok_and(|first| {
             first.get_data::<String>(MARK).ok().flatten().as_deref() == Some(token.as_str())
         })
@@ -147,7 +171,8 @@ pub fn on_click(core: &Arc<Core>, ctx: &Ctx<'_>, e: &mut ClickEvent<'_>) -> Resu
     }
     e.cancel();
     let player = e.player();
-    let Some(open) = session(core, player).filter(|s| owns(core, ctx, player, s.serial)) else {
+    let Some((serial, kind)) = session(core, player).filter(|(serial, _)| owns(core, ctx, player, *serial))
+    else {
         return Ok(());
     };
     // Only plain clicks act; number keys, drops and double clicks do nothing.
@@ -161,14 +186,14 @@ pub fn on_click(core: &Arc<Core>, ctx: &Ctx<'_>, e: &mut ClickEvent<'_>) -> Resu
     // Acting in the next step keeps the click itself quick and lets menus change.
     let core = Arc::clone(core);
     scheduler::run_on(Owner::of_entity(player), 0, move |ctx| {
-        if !owns(&core, ctx, player, open.serial) {
+        if !owns(&core, ctx, player, serial) {
             return Ok(());
         }
         if slot == CLOSE_SLOT {
             return ctx.player(player).close_menu();
         }
-        match open.kind {
-            Kind::Rewards => rewards::click(&core, ctx, player, open.serial, slot),
+        match kind {
+            Kind::Rewards => rewards::click(&core, ctx, player, serial, slot),
             Kind::Settings => settings::click(&core, ctx, player, slot),
         }
     })?;

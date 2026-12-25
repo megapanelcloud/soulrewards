@@ -9,9 +9,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use soulshale_plugin::Uuid;
 
 use crate::config::Settings;
+use crate::game::external::Waiting;
+use crate::game::items::ItemFacts;
 use crate::lang::Lang;
 use crate::logic::resets::Resets;
-use crate::logic::state::Owed;
 use crate::menus::Session;
 use crate::storage::Storage;
 
@@ -21,22 +22,33 @@ pub struct Catalog {
     pub settings: Settings,
     /// The texts.
     pub lang: Lang,
+    /// What the server knows of the items in the rewards.
+    pub items: HashMap<String, ItemFacts>,
 }
 
 impl Catalog {
-    /// Reads all files. Broken parts are left out and listed.
-    pub fn read(storage: &Storage, problems: &mut Vec<String>) -> Catalog {
-        let settings =
-            storage.config().and_then(|text| Settings::read(&text, problems)).unwrap_or_else(|e| {
-                problems.push(format!("config.yml cannot be read, using the defaults: {e}"));
-                Settings::default_rewards()
-            });
+    /// Reads all files. Broken parts are left out and listed; an error when `config.yml`
+    /// itself cannot be read.
+    pub fn read(storage: &Storage, problems: &mut Vec<String>) -> Result<Catalog, String> {
+        let settings = storage.config().and_then(|text| Settings::read(&text, problems));
+        let settings = settings.map_err(|e| format!("config.yml cannot be read: {e}"))?;
+        Ok(Catalog::with(settings, storage, problems))
+    }
+
+    /// What counts at a start with an unreadable `config.yml`: every reward is off, so that
+    /// nobody gets what the admin did not mean to give.
+    #[must_use]
+    pub fn closed(storage: &Storage, problems: &mut Vec<String>) -> Catalog {
+        Catalog::with(Settings::default(), storage, problems)
+    }
+
+    fn with(settings: Settings, storage: &Storage, problems: &mut Vec<String>) -> Catalog {
         let file = storage.language(&settings.language).unwrap_or_else(|e| {
             problems.push(e);
             None
         });
         let lang = Lang::load(&settings.language, file.as_deref(), problems);
-        Catalog { settings, lang }
+        Catalog { settings, lang, items: HashMap::new() }
     }
 }
 
@@ -54,8 +66,10 @@ pub struct Core {
     pub snapshots: Mutex<HashMap<u128, Snapshot>>,
     /// Open menus by player.
     pub sessions: Mutex<HashMap<u128, Session>>,
-    /// Commands and money struck from a player and waiting for that to be on disk.
-    pub external: Mutex<HashMap<u128, Owed>>,
+    /// Commands and money on their way out of a player's record.
+    pub external: Mutex<HashMap<u128, Waiting>>,
+    /// The latest request to save a player.
+    pub saves: Mutex<HashMap<u128, u64>>,
     /// The fireworks of rewards: they hurt nobody.
     pub fireworks: Mutex<Vec<(u128, u64)>>,
     serial: AtomicU64,
@@ -90,11 +104,19 @@ pub fn now() -> u64 {
 }
 
 impl Core {
-    /// Reads the files.
-    pub fn new(storage: Storage, problems: &mut Vec<String>) -> Result<Core, String> {
-        let catalog = Catalog::read(&storage, problems);
-        let (resets, broken) = Resets::read(&storage.resets()?);
-        problems.extend(broken);
+    /// Reads the files. `broken` lists lines of `resets.txt` that cannot be read; the file is
+    /// kept under another name then, before it is ever written again.
+    pub fn new(storage: Storage, broken: &mut Vec<String>) -> Result<Core, String> {
+        // `enable` reads the files again and reports what is wrong with them.
+        let mut unused = Vec::new();
+        let catalog =
+            Catalog::read(&storage, &mut unused).unwrap_or_else(|_| Catalog::closed(&storage, &mut unused));
+        let (resets, unread) = Resets::read(&storage.resets()?);
+        if !unread.is_empty() {
+            let copy = storage.keep_resets(now())?;
+            broken.extend(unread);
+            broken.push(format!("the old file is kept as {copy}"));
+        }
         Ok(Core {
             storage,
             catalog: Mutex::new(Arc::new(catalog)),
@@ -102,6 +124,7 @@ impl Core {
             snapshots: Mutex::default(),
             sessions: Mutex::default(),
             external: Mutex::default(),
+            saves: Mutex::default(),
             fireworks: Mutex::default(),
             serial: AtomicU64::new(1),
             nonce: now(),
@@ -137,6 +160,7 @@ impl Core {
     pub fn forget(&self, player: Uuid) {
         lock(&self.sessions).remove(&id(player));
         lock(&self.snapshots).remove(&id(player));
+        lock(&self.saves).remove(&id(player));
     }
 
     /// A number never used before in this run.

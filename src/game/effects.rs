@@ -30,7 +30,20 @@ fn markup(player: Uuid, text: &str, values: &[(&str, &str)]) -> Text {
     Text::mini(&shown(Some(player), fill_percent(text, values)))
 }
 
+/// Whether anyone online may not see the player, as with vanished staff.
+fn hidden_from_someone(player: Uuid) -> bool {
+    Player::online().map_or(true, |all| {
+        all.iter().any(|viewer| {
+            viewer.uuid().to_u128() != player.to_u128() && !viewer.can_see(player).unwrap_or(false)
+        })
+    })
+}
+
 fn firework(core: &Core, ctx: &Ctx<'_>, player: Uuid, nbt: &str) -> Result<()> {
+    // A rocket shows everyone around where the player stands.
+    if hidden_from_someone(player) {
+        return Ok(());
+    }
     let mut at = ctx.entity(player).location()?;
     at.pos = Vec3 { y: at.pos.y + 1.5, ..at.pos };
     let rocket = ctx.world(at.world).spawn(Key::of("minecraft:firework_rocket")?, at.pos, 0.0, 0.0, nbt)?;

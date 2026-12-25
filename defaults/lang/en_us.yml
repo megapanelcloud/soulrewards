@@ -9,6 +9,7 @@ unknown-setting: "<red>There is no such setting. <gray>Use joinNotification or a
 unknown-player: "<red>No player called <white>{player}</white> has played here."
 player-offline: "<red><white>{player}</white> is not online."
 reloaded: "<green>Configuration reloaded."
+reload-failed: "<red>config.yml cannot be read, the previous settings stay. <gray>See the server log."
 reload-problems: "<yellow>Reloaded with {count} problems, see the server log."
 state-unreadable: "<red>Your reward data cannot be read. <gray>Please tell the server team."
 
@@ -40,6 +41,7 @@ status-permission: "<red>Not unlocked for you"
 status-world: "<red>Not available in this world"
 status-room: "<yellow>Free inventory slots still needed: <white>{slots}</white>"
 status-dead: "<red>Not while you are dead"
+status-unreadable: "<red>Their reward data cannot be read"
 status-name: "<red>Your name cannot receive this reward"
 status-disabled: "<red>Not available"
 

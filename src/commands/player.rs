@@ -8,7 +8,7 @@ use soulshale_plugin::{Invocation, Player, Uuid, scheduler};
 use super::{Node, Replier, choice, literal, name_arg};
 use crate::SoulRewards;
 use crate::game::claim::{self, Source};
-use crate::game::{deliver, join};
+use crate::game::{deliver, join, profile};
 use crate::logic::reward::{ALL, Reward};
 use crate::logic::text::escape;
 use crate::menus::settings::{Setting, toggle as flip};
@@ -46,6 +46,9 @@ pub fn menu(this: &SoulRewards, ctx: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i
         return Ok(0);
     }
     later(this, player, move |core, ctx| {
+        if !profile::usable(&core.catalog(), ctx, player)? {
+            return Ok(());
+        }
         // What still waits arrives first, so that the menu shows the truth.
         let left = deliver::deliver(core, ctx, player)?;
         join::tell_waiting(&core.catalog(), player, left)?;
@@ -112,8 +115,18 @@ fn claim_for(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, rewards: &[Reward], 
     let subject = Replier(Some(player));
     let other = to.player().map(|p| p.to_u128()) != Some(player.to_u128());
     let name = escape(&Player::new(player).name()?);
+    if !profile::usable(&catalog, ctx, player)? {
+        if other {
+            let reason = catalog.lang.raw("status-unreadable", &[]);
+            let word = join::reward_name(&catalog, rewards.first().copied().unwrap_or(Reward::Daily));
+            let values = [("player", name.as_str()), ("reward", &word), ("reason", &reason)];
+            to.say(core, "claim-other-failed", &values)?;
+        }
+        return Ok(());
+    }
     let mut left = deliver::deliver(core, ctx, player)?;
-    let mut claimed = left.gave;
+    // Something arrived or was said, so that "nothing to collect" would be wrong.
+    let mut answered = left.gave;
     if left.gave {
         subject.say(core, "delivered", &[])?;
     }
@@ -121,14 +134,14 @@ fn claim_for(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, rewards: &[Reward], 
         let word = join::reward_name(&catalog, reward);
         match claim::claim(core, ctx, player, reward, Source::Asked)? {
             Ok(rest) => {
-                claimed = true;
+                answered = true;
                 left = rest;
-                subject.say(core, "claimed", &[("reward", &word)])?;
                 if other {
                     to.say(core, "claimed-other", &[("reward", &word), ("player", &name)])?;
                 }
             }
-            Err(why) if rewards.len() == 1 => {
+            Err(why) if rewards.len() == 1 || why.worth_telling() => {
+                answered = true;
                 let reason = claim::reason(&catalog, why);
                 if other {
                     let values = [("player", name.as_str()), ("reward", &word), ("reason", &reason)];
@@ -140,7 +153,7 @@ fn claim_for(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, rewards: &[Reward], 
             Err(_) => {}
         }
     }
-    if !claimed && rewards.len() > 1 {
+    if !answered && rewards.len() > 1 {
         to.say(core, "nothing-to-claim", &[])?;
     }
     join::tell_waiting(&catalog, player, left)
@@ -179,7 +192,12 @@ fn claim_other(this: &SoulRewards, _: &Ctx<'_>, inv: &Invocation<'_>) -> Result<
 
 fn settings_menu(this: &SoulRewards, _: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32> {
     let player = inv.player()?.uuid();
-    later(this, player, move |core, ctx| settings::show(core, ctx, player))?;
+    later(this, player, move |core, ctx| {
+        if !profile::usable(&core.catalog(), ctx, player)? {
+            return Ok(());
+        }
+        settings::show(core, ctx, player)
+    })?;
     Ok(1)
 }
 
@@ -189,7 +207,12 @@ fn toggle(this: &SoulRewards, _: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32> 
         Replier(Some(player)).say(&this.core, "unknown-setting", &[])?;
         return Ok(0);
     };
-    later(this, player, move |core, ctx| flip(core, ctx, player, setting))?;
+    later(this, player, move |core, ctx| {
+        if !profile::usable(&core.catalog(), ctx, player)? {
+            return Ok(());
+        }
+        flip(core, ctx, player, setting)
+    })?;
     Ok(1)
 }
 

@@ -27,6 +27,15 @@ pub enum Denied {
     Name,
 }
 
+impl Denied {
+    /// Whether a claim of all rewards mentions it: everything but a reward that is simply not
+    /// due or not for this player.
+    #[must_use]
+    pub fn worth_telling(self) -> bool {
+        !matches!(self, Denied::Waiting(_) | Denied::NoPermission | Denied::Disabled)
+    }
+}
+
 /// What is true about the player and the reward right now.
 #[derive(Clone, Copy, Debug)]
 pub struct Facts {
@@ -188,6 +197,20 @@ mod tests {
         assert_eq!(owed.commands[0].line, "say Steve daily");
         assert!(needs_name(&lines));
         assert!(!needs_name(&lines[..2]));
+    }
+
+    #[test]
+    fn a_claim_of_everything_names_what_the_player_can_change() {
+        assert!(
+            [Denied::PlayTime(3), Denied::Room(1), Denied::World, Denied::Dead, Denied::Name]
+                .into_iter()
+                .all(Denied::worth_telling)
+        );
+        assert!(
+            ![Denied::Waiting(1), Denied::NoPermission, Denied::Disabled]
+                .into_iter()
+                .any(Denied::worth_telling)
+        );
     }
 
     #[test]

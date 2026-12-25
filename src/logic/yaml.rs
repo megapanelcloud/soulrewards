@@ -33,13 +33,6 @@ pub fn count(node: &Yaml, max: u32) -> Option<u32> {
     int(node).map(|n| u32::try_from(n.max(0)).map_or(max, |n| n.min(max)))
 }
 
-/// A decimal number.
-#[must_use]
-#[allow(clippy::cast_precision_loss, reason = "configured numbers are small")]
-pub fn float(node: &Yaml) -> Option<f64> {
-    node.as_f64().or_else(|| node.as_i64().map(|n| n as f64)).or_else(|| node.as_str()?.trim().parse().ok())
-}
-
 /// `true`/`false`, also `yes`/`no` and `on`/`off`.
 #[must_use]
 pub fn flag(node: &Yaml) -> Option<bool> {

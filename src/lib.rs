@@ -18,7 +18,7 @@ use soulshale_plugin::{
     Concurrent, ConcurrentPlugin, Ctx, Error, Load, Owner, Player, Result, data_dir, scheduler,
 };
 
-use crate::game::{deliver, items, join};
+use crate::game::{external, items, join};
 use crate::state::{Catalog, Core};
 use crate::storage::Storage;
 
@@ -32,8 +32,12 @@ impl ConcurrentPlugin for SoulRewards {
         storage
             .write_defaults()
             .map_err(|e| Error::msg(format!("the default files cannot be written: {e}")))?;
-        let core = Core::new(storage, &mut Vec::new())
+        let mut broken = Vec::new();
+        let core = Core::new(storage, &mut broken)
             .map_err(|e| Error::msg(format!("the saved data cannot be read: {e}")))?;
+        for line in broken {
+            soulshale_plugin::warn!("{line}");
+        }
         let core = Arc::new(core);
         commands::register(load)?;
         events::register(load)?;
@@ -44,8 +48,11 @@ impl ConcurrentPlugin for SoulRewards {
     /// Items and worlds exist only once the server has its data.
     fn enable(&self, _ctx: &Ctx<'_>) -> Result<()> {
         let mut problems = Vec::new();
-        let mut catalog = Catalog::read(&self.core.storage, &mut problems);
-        items::check(&mut catalog.settings, &mut problems);
+        let mut catalog = Catalog::read(&self.core.storage, &mut problems).unwrap_or_else(|e| {
+            soulshale_plugin::error!("{e}; every reward is off until it is fixed and reloaded");
+            Catalog::closed(&self.core.storage, &mut problems)
+        });
+        items::check(&mut catalog, &mut problems);
         for problem in problems {
             soulshale_plugin::warn!("{problem}");
         }
@@ -65,7 +72,7 @@ impl ConcurrentPlugin for SoulRewards {
     }
 
     fn disable(&self, ctx: &Ctx<'_>) -> Result<()> {
-        deliver::restore_all(&self.core, ctx);
+        external::restore_all(&self.core, ctx);
         menus::close_all(&self.core, ctx);
         self.core.storage.flush();
         Ok(())

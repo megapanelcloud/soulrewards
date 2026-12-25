@@ -1,30 +1,44 @@
 //! Item stacks: the rewards, their names and the player's room for them.
 
+use std::collections::HashMap;
+
 use soulshale_plugin::prelude::*;
 use soulshale_plugin::{ItemStack, Uuid, World};
 
-use crate::config::Settings;
 use crate::logic::action::Action;
 use crate::logic::reward::ALL;
-use crate::logic::room;
 use crate::logic::text::{title_case, translation_key};
+use crate::logic::{claim, room};
+use crate::state::Catalog;
+
+/// The slots of the main inventory.
+const SLOTS: u32 = 36;
+
+/// What the menu and the room check need to know of an item; looked up once per load.
+#[derive(Clone, Debug)]
+pub struct ItemFacts {
+    /// How many one slot holds.
+    pub stack: u32,
+    /// Its name as markup that each client reads in its own language.
+    pub name: String,
+}
+
+/// An error for an id the server does not know.
+pub fn facts(id: &str) -> Result<ItemFacts> {
+    let stack = ItemStack::of(id, 1).map_err(|e| Error::msg(format!("item {id}: {e}")))?;
+    let most = stack.component("minecraft:max_stack_size").ok();
+    let most = most.and_then(|s| s.trim().parse().ok()).unwrap_or(64).clamp(1, 99);
+    let fallback = title_case(id);
+    let name = match stack.component("minecraft:item_name").ok().as_deref().and_then(translation_key) {
+        Some(key) => format!("<lang_or:{key}:'{fallback}'>"),
+        None => fallback,
+    };
+    Ok(ItemFacts { stack: most, name })
+}
 
 /// How many of an item one slot holds. An error for an id the server does not know.
 pub fn most_per_stack(id: &str) -> Result<u32> {
-    let stack = ItemStack::of(id, 1).map_err(|e| Error::msg(format!("item {id}: {e}")))?;
-    let set = stack.component("minecraft:max_stack_size").ok();
-    Ok(set.and_then(|s| s.trim().parse().ok()).unwrap_or(64).clamp(1, 99))
-}
-
-/// The item's name as markup that each client reads in its own language.
-#[must_use]
-pub fn name(id: &str) -> String {
-    let fallback = title_case(id);
-    let component = ItemStack::of(id, 1).and_then(|s| s.component("minecraft:item_name"));
-    match component.ok().as_deref().and_then(translation_key) {
-        Some(key) => format!("<lang_or:{key}:'{fallback}'>"),
-        None => fallback,
-    }
+    facts(id).map(|facts| facts.stack)
 }
 
 /// The empty slots of the main inventory.
@@ -37,24 +51,35 @@ pub fn free_slots(ctx: &Ctx<'_>, player: Uuid) -> Result<u32> {
     Ok(free)
 }
 
-/// The slots these items need beyond the free ones; 0 when they fit.
-pub fn slots_missing(ctx: &Ctx<'_>, player: Uuid, items: &[(String, u32)]) -> Result<u32> {
-    if items.is_empty() {
-        return Ok(0);
-    }
-    let sized =
-        items.iter().map(|(id, count)| Ok((*count, most_per_stack(id)?))).collect::<Result<Vec<_>>>()?;
-    Ok(room::slots_needed(&sized).saturating_sub(free_slots(ctx, player)?))
+/// The slots these items fill. Items of the config are known already.
+pub fn slots_needed(catalog: &Catalog, items: &[(String, u32)]) -> Result<u32> {
+    let sized = items
+        .iter()
+        .map(|(id, count)| {
+            let known = catalog.items.get(id).map(|facts| facts.stack);
+            Ok((*count, known.map_or_else(|| most_per_stack(id), Ok)?))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(room::slots_needed(&sized))
 }
 
-/// Takes out what this server does not know, so that one typo never breaks the menu.
-pub fn check(settings: &mut Settings, problems: &mut Vec<String>) {
-    let known = |id: &str| most_per_stack(id).is_ok();
-    for (reward, def) in ALL.into_iter().zip(settings.rewards.iter_mut()) {
+/// Takes out what this server does not know, so that one typo never breaks the menu, and
+/// looks up the rest.
+pub fn check(catalog: &mut Catalog, problems: &mut Vec<String>) {
+    let mut known = HashMap::new();
+    let mut find = |id: &str| {
+        if !known.contains_key(id)
+            && let Ok(facts) = facts(id)
+        {
+            known.insert(id.to_owned(), facts);
+        }
+        known.contains_key(id)
+    };
+    for (reward, def) in ALL.into_iter().zip(catalog.settings.rewards.iter_mut()) {
         for (icon, fallback) in
             [(&mut def.icon, "minecraft:chest_minecart"), (&mut def.claimed_icon, "minecraft:minecart")]
         {
-            if !known(icon) {
+            if !find(icon) {
                 problems.push(format!("config.yml: {}: there is no item {icon}", reward.id()));
                 fallback.clone_into(icon);
             }
@@ -64,7 +89,7 @@ pub fn check(settings: &mut Settings, problems: &mut Vec<String>) {
                 let Action::Item(id, _) = line else {
                     return true;
                 };
-                let ok = known(id);
+                let ok = find(id);
                 if !ok {
                     problems
                         .push(format!("config.yml: {}: there is no item {id}, line left out", reward.id()));
@@ -74,9 +99,28 @@ pub fn check(settings: &mut Settings, problems: &mut Vec<String>) {
         }
         def.enabled &= !def.actions.is_empty();
     }
-    for name in &settings.disabled_worlds {
+    catalog.items = known;
+    warn_too_big(catalog, problems);
+    for name in &catalog.settings.disabled_worlds {
         if World::find(name).is_err() {
             problems.push(format!("config.yml: disabled-worlds: there is no world {name}"));
+        }
+    }
+}
+
+/// A reward that never fits into an inventory is refused to everyone.
+fn warn_too_big(catalog: &Catalog, problems: &mut Vec<String>) {
+    for reward in ALL {
+        let def = catalog.settings.reward(reward);
+        for (key, lines) in [("rewards", &def.actions), ("premium-rewards", &def.premium)] {
+            let needed = slots_needed(catalog, &claim::plan(lines, &[]).items).unwrap_or(0);
+            if def.enabled && needed > SLOTS {
+                problems.push(format!(
+                    "config.yml: {}.{key} needs {needed} inventory slots, a player has {SLOTS}: \
+                     with check-free-slots nobody can collect it",
+                    reward.id()
+                ));
+            }
         }
     }
 }

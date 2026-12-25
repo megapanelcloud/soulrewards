@@ -10,7 +10,6 @@ use soulshale_plugin::{Player, Uuid};
 use crate::game::claim::{self, Source};
 use crate::game::deliver::{self, Left};
 use crate::game::{effects, profile};
-use crate::logic::claim::Denied;
 use crate::logic::money;
 use crate::logic::reward::{ALL, Reward};
 use crate::logic::text::escape;
@@ -53,13 +52,12 @@ fn auto_claim(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid) -> Result<()> {
                 claimed.push(reward_name(&catalog, reward));
                 left = rest;
             }
-            // Nothing to tell about rewards that are not due or not for this player.
-            Err(Denied::Waiting(_) | Denied::NoPermission | Denied::Disabled) => {}
-            Err(why) => {
+            Err(why) if why.worth_telling() => {
                 let name = reward_name(&catalog, reward);
                 let values = [("reward", name.as_str()), ("reason", &claim::reason(&catalog, why))];
                 subject.send(catalog.lang.message(player, "auto-failed", &values))?;
             }
+            Err(_) => {}
         }
     }
     if !claimed.is_empty() {
@@ -89,6 +87,9 @@ fn remind(core: &Core, ctx: &Ctx<'_>, player: Uuid) -> Result<()> {
 /// Runs a moment after a join, on the player's owner.
 pub fn welcome(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid) -> Result<()> {
     let catalog = core.catalog();
+    if !profile::usable(&catalog, ctx, player)? {
+        return Ok(());
+    }
     let state = profile::open(&catalog, ctx, player)?;
     let waiting = !state.owed.is_empty();
     let left = deliver::deliver(core, ctx, player)?;

@@ -46,8 +46,15 @@ fn reload(this: &SoulRewards, ctx: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32
     let to = Replier::of(inv);
     menus::close_all(&this.core, ctx);
     let mut problems = Vec::new();
-    let mut catalog = Catalog::read(&this.core.storage, &mut problems);
-    items::check(&mut catalog.settings, &mut problems);
+    let mut catalog = match Catalog::read(&this.core.storage, &mut problems) {
+        Ok(catalog) => catalog,
+        Err(e) => {
+            soulshale_plugin::error!("{e}; the previous settings stay");
+            to.say(&this.core, "reload-failed", &[])?;
+            return Ok(0);
+        }
+    };
+    items::check(&mut catalog, &mut problems);
     for problem in &problems {
         soulshale_plugin::warn!("{problem}");
     }

@@ -2,6 +2,7 @@
 
 use yaml_rust2::Yaml;
 
+use crate::lang::BUILT_IN;
 use crate::logic::action::{Action, item_id};
 use crate::logic::reward::{ALL, Reward};
 use crate::logic::yaml;
@@ -190,12 +191,6 @@ impl Reader<'_> {
 }
 
 impl Settings {
-    /// The shipped settings: what counts while `config.yml` is broken.
-    #[must_use]
-    pub fn default_rewards() -> Settings {
-        Settings::read(include_str!("../defaults/config.yml"), &mut Vec::new()).unwrap_or_default()
-    }
-
     /// Reads the file. Only a file that is no YAML at all is an error.
     pub fn read(text: &str, problems: &mut Vec<String>) -> Result<Settings, String> {
         let root = yaml::parse(text)?;
@@ -204,6 +199,11 @@ impl Settings {
         let join = &root["join"];
         let sounds = &root["sounds"];
         let seconds = read.number(join, "delay-seconds", 3, 600);
+        if let Some(version) = yaml::int(&root["config-version"])
+            && version != 1
+        {
+            read.problems.push(format!("config.yml: config-version {version} is not known, read as 1"));
+        }
         let mut settings = Settings {
             language: read.text(&root, "language", &base.language).to_ascii_lowercase(),
             play_minutes: u64::from(read.number(&root, "required-play-minutes", 30, 1_000_000)),
@@ -230,6 +230,12 @@ impl Settings {
             for (def, slot) in settings.rewards.iter_mut().zip([20, 22, 24]) {
                 def.slot = slot;
             }
+        }
+        if !BUILT_IN.iter().any(|(name, _)| *name == settings.language) {
+            read.problems.push(format!(
+                "config.yml: there is no built-in language {}; what lang/{}.yml lacks is English",
+                settings.language, settings.language
+            ));
         }
         Ok(settings)
     }
@@ -274,6 +280,19 @@ mod tests {
         assert!(settings.announce);
         assert!(problems.len() >= 5, "{problems:?}");
         assert!(Settings::read("rewards: [", &mut problems).is_err());
+    }
+
+    #[test]
+    fn without_a_readable_file_every_reward_is_off() {
+        assert!(ALL.iter().all(|r| !Settings::default().reward(*r).enabled));
+    }
+
+    #[test]
+    fn an_unknown_language_and_version_are_named() {
+        let mut problems = Vec::new();
+        Settings::read("config-version: 2\nlanguage: fr_fr\n", &mut problems).unwrap();
+        assert!(problems.iter().any(|p| p.contains("config-version 2")), "{problems:?}");
+        assert!(problems.iter().any(|p| p.contains("fr_fr")), "{problems:?}");
     }
 
     #[test]

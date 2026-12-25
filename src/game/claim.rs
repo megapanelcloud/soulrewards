@@ -10,7 +10,7 @@ use crate::game::deliver::{self, Left};
 use crate::game::{effects, items, profile};
 use crate::logic::claim::{self, Denied, Facts};
 use crate::logic::reward::{ALL, Reward};
-use crate::logic::state::State;
+use crate::logic::state::{Owed, State};
 use crate::logic::text::{escape, is_plain_name, time_left, uuid};
 use crate::state::{Catalog, Core, Snapshot, id, lock, now};
 
@@ -45,7 +45,7 @@ pub fn premium(player: Uuid, reward: Reward) -> bool {
 /// Whether the player stands in a world without claims.
 #[must_use]
 pub fn world_closed(catalog: &Catalog, ctx: &Ctx<'_>, player: Uuid) -> bool {
-    if has(player, "soulrewards.bypass.disabledworlds") {
+    if catalog.settings.disabled_worlds.is_empty() || has(player, "soulrewards.bypass.disabledworlds") {
         return false;
     }
     let Ok(at) = ctx.entity(player).location() else {
@@ -56,57 +56,98 @@ pub fn world_closed(catalog: &Catalog, ctx: &Ctx<'_>, player: Uuid) -> bool {
     })
 }
 
-fn minutes_missing(catalog: &Catalog, ctx: &Ctx<'_>, player: Uuid) -> Result<u64> {
-    let needed = catalog.settings.play_minutes;
-    if needed == 0 || has(player, "soulrewards.bypass.playtime") {
-        return Ok(0);
-    }
-    let ticks = ctx.player(player).statistic("minecraft.custom:minecraft.play_time")?;
-    let played = u64::try_from(ticks).unwrap_or(0) / TICKS_PER_MINUTE;
-    Ok(needed.saturating_sub(played))
+/// What is looked up about a player once for all rewards, and only when a reward needs it.
+#[derive(Default)]
+pub struct Seen {
+    world: Option<bool>,
+    minutes: Option<u64>,
+    alive: Option<bool>,
+    plain_name: Option<bool>,
+    free: Option<u32>,
 }
 
-/// What decides whether the player may claim, and how long it still waits.
-pub fn facts(
+impl Seen {
+    fn minutes_missing(&mut self, catalog: &Catalog, ctx: &Ctx<'_>, player: Uuid) -> Result<u64> {
+        if let Some(missing) = self.minutes {
+            return Ok(missing);
+        }
+        let needed = catalog.settings.play_minutes;
+        let mut missing = 0;
+        if needed > 0 && !has(player, "soulrewards.bypass.playtime") {
+            let ticks = ctx.player(player).statistic("minecraft.custom:minecraft.play_time")?;
+            let played = u64::try_from(ticks).unwrap_or(0) / TICKS_PER_MINUTE;
+            missing = needed.saturating_sub(played);
+        }
+        self.minutes = Some(missing);
+        Ok(missing)
+    }
+
+    /// The free slots these items need beyond the ones there are.
+    fn slots_missing(&mut self, catalog: &Catalog, ctx: &Ctx<'_>, player: Uuid, owed: &Owed) -> Result<u32> {
+        if owed.items.is_empty()
+            || !catalog.settings.check_room
+            || has(player, "soulrewards.bypass.freeslots")
+        {
+            return Ok(0);
+        }
+        let free = match self.free {
+            Some(free) => free,
+            None => *self.free.insert(items::free_slots(ctx, player)?),
+        };
+        Ok(items::slots_needed(catalog, &owed.items)?.saturating_sub(free))
+    }
+}
+
+/// Whether the player may claim the reward now, and why not.
+pub fn verdict(
     catalog: &Catalog,
     ctx: &Ctx<'_>,
     player: Uuid,
+    seen: &mut Seen,
     reward: Reward,
     state: &State,
     reset: u64,
-) -> Result<(Facts, u64)> {
+) -> Result<std::result::Result<(), Denied>> {
     let def = catalog.settings.reward(reward);
-    let lines = def.lines(premium(player, reward));
-    let owed = claim::plan(lines, &[]);
-    let room_checked = catalog.settings.check_room && !has(player, "soulrewards.bypass.freeslots");
-    let slots_missing = if room_checked {
-        // What still waits needs its room as well.
-        let mut all = state.owed.clone();
-        all.add(owed);
-        items::slots_missing(ctx, player, &all.items)?
-    } else {
-        0
-    };
-    let facts = Facts {
+    let wait = claim::left(state, reward, reset, now());
+    let mut facts = Facts {
         enabled: def.enabled,
         permitted: has(player, &permission(reward)),
-        alive: ctx.entity(player).health().is_ok_and(|health| health > 0.0),
-        world: !world_closed(catalog, ctx, player),
-        minutes_missing: minutes_missing(catalog, ctx, player)?,
-        slots_missing,
-        name_ok: !claim::needs_name(lines) || Player::new(player).name().is_ok_and(|n| is_plain_name(&n)),
+        alive: true,
+        world: true,
+        minutes_missing: 0,
+        slots_missing: 0,
+        name_ok: true,
     };
-    Ok((facts, claim::left(state, reward, reset, now())))
+    // Off, locked or cooling down: nothing else about the player matters.
+    if let Err(why) = claim::check(facts, wait) {
+        return Ok(Err(why));
+    }
+    let lines = def.lines(premium(player, reward));
+    // What still waits needs its room as well.
+    let mut owed = state.owed.clone();
+    owed.add(claim::plan(lines, &[]));
+    facts.alive =
+        *seen.alive.get_or_insert_with(|| ctx.entity(player).health().is_ok_and(|health| health > 0.0));
+    facts.world = !*seen.world.get_or_insert_with(|| world_closed(catalog, ctx, player));
+    facts.minutes_missing = seen.minutes_missing(catalog, ctx, player)?;
+    facts.slots_missing = seen.slots_missing(catalog, ctx, player, &owed)?;
+    facts.name_ok = !claim::needs_name(lines)
+        || *seen
+            .plain_name
+            .get_or_insert_with(|| Player::new(player).name().is_ok_and(|n| is_plain_name(&n)));
+    Ok(claim::check(facts, 0))
 }
 
-/// Tells everyone who can see the player, so that a vanished one stays unnamed.
+/// Tells the others who can see the player, so that a vanished one stays unnamed.
 fn announce(catalog: &Catalog, player: Uuid, reward: Reward, is_premium: bool) -> Result<()> {
     let name = escape(&Player::new(player).name()?);
     let reward = catalog.lang.raw(&format!("reward-{}", reward.id()), &[]);
     let key = if is_premium { "announce-premium" } else { "announce" };
     for viewer in Player::online()? {
-        let own = viewer.uuid().to_u128() == player.to_u128();
-        if own || viewer.can_see(player).unwrap_or(false) {
+        // The player has its own message.
+        let other = viewer.uuid().to_u128() != player.to_u128();
+        if other && viewer.can_see(player).unwrap_or(false) {
             // A viewer who just left misses it; the claim is done either way.
             let text = catalog.lang.message(player, key, &[("player", &name), ("reward", &reward)]);
             let _ = viewer.send(text);
@@ -126,8 +167,7 @@ pub fn claim(
     let catalog = core.catalog();
     let mut state = profile::open(&catalog, ctx, player)?;
     let reset = core.resets_of(player).get(reward.index()).copied().unwrap_or(0);
-    let (facts, wait) = facts(&catalog, ctx, player, reward, &state, reset)?;
-    if let Err(why) = claim::check(facts, wait) {
+    if let Err(why) = verdict(&catalog, ctx, player, &mut Seen::default(), reward, &state, reset)? {
         return Ok(Err(why));
     }
     let def = catalog.settings.reward(reward);
@@ -140,16 +180,16 @@ pub fn claim(
     state.owed.add(claim::plan(lines, &values));
     profile::store(ctx, player, &mut state)?;
     let left = deliver::deliver(core, ctx, player)?;
-    // A delivery saves what it gave; the claim itself is saved in any case.
-    if !left.gave {
-        profile::save(ctx, player);
-    }
+    // Also when nothing could be handed out: the claim itself.
+    profile::save_later(core, player);
     // Messages may show the name; it is not markup.
     let safe = escape(&name);
     let shown = [("player", safe.as_str()), ("uuid", uuid.as_str()), ("type", reward.id())];
     effects::show(core, ctx, player, lines, &shown, source == Source::Auto);
     if source == Source::Asked {
         effects::sound(ctx, player, &catalog.settings.sound_claim);
+        let word = catalog.lang.raw(&format!("reward-{}", reward.id()), &[]);
+        Player::new(player).send(catalog.lang.message(player, "claimed", &[("reward", &word)]))?;
         if catalog.settings.announce {
             announce(&catalog, player, reward, is_premium)?;
         }
@@ -179,10 +219,10 @@ pub fn available(catalog: &Catalog, core: &Core, ctx: &Ctx<'_>, player: Uuid) ->
     let state = profile::open(catalog, ctx, player)?;
     let resets = core.resets_of(player);
     let mut open = Vec::new();
+    let mut seen = Seen::default();
     for reward in ALL {
         let reset = resets.get(reward.index()).copied().unwrap_or(0);
-        let (facts, wait) = facts(catalog, ctx, player, reward, &state, reset)?;
-        if claim::check(facts, wait).is_ok() {
+        if verdict(catalog, ctx, player, &mut seen, reward, &state, reset)?.is_ok() {
             open.push(reward);
         }
     }

@@ -6,7 +6,7 @@ use soulshale_plugin::prelude::*;
 use soulshale_plugin::{Concurrent, Priority, event, scheduler};
 
 use crate::SoulRewards;
-use crate::game::{deliver, join};
+use crate::game::{deliver, external, join};
 use crate::menus;
 use crate::state::{id, lock};
 
@@ -29,7 +29,7 @@ pub fn register(load: &mut Load<SoulRewards, Concurrent>) -> Result<()> {
     })?;
     // First: what waits goes back into the player's data before that is saved.
     load.on::<event::PlayerLeave>().priority(Priority::LOWEST).handle(|this, ctx, e| {
-        let restored = deliver::restore(&this.core, ctx, e.player());
+        let restored = external::restore(&this.core, ctx, e.player());
         this.core.forget(e.player());
         restored
     })?;
