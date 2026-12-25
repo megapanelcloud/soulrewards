@@ -4,7 +4,9 @@ use soulshale_plugin::abi::players::sound_source;
 use soulshale_plugin::prelude::*;
 use soulshale_plugin::{Key, Player, Uuid, Vec3};
 
+use crate::lang::Lang;
 use crate::logic::action::Action;
+use crate::logic::localize::{for_reader, shipped_key};
 use crate::logic::text::fill_percent;
 use crate::placeholders::shown;
 use crate::state::{Core, lock, now};
@@ -26,8 +28,10 @@ pub fn sound(ctx: &Ctx<'_>, player: Uuid, name: &str) {
     }
 }
 
-fn markup(player: Uuid, text: &str, values: &[(&str, &str)]) -> Text {
-    Text::mini(&shown(Some(player), fill_percent(text, values)))
+/// A text line of the config; one left as shipped comes in the reader's language.
+fn markup(lang: &Lang, player: Uuid, text: &str, values: &[(&str, &str)]) -> Text {
+    let translated = shipped_key(text).map(|key| lang.raw(key, &[]));
+    Text::mini(&shown(Some(player), fill_percent(translated.as_deref().unwrap_or(text), values)))
 }
 
 /// Whether anyone online may not see the player, as with vanished staff.
@@ -57,6 +61,7 @@ fn show_one(
     core: &Core,
     ctx: &Ctx<'_>,
     player: Uuid,
+    lang: &Lang,
     line: &Action,
     values: &[(&str, &str)],
     quiet: bool,
@@ -64,9 +69,9 @@ fn show_one(
     let subject = Player::new(player);
     match line {
         Action::Message(text) => {
-            text.split('|').try_for_each(|part| subject.send(markup(player, part, values)))
+            text.split('|').try_for_each(|part| subject.send(markup(lang, player, part, values)))
         }
-        Action::Actionbar(text) => subject.action_bar(markup(player, text, values)),
+        Action::Actionbar(text) => subject.action_bar(markup(lang, player, text, values)),
         Action::Sound(name) if !quiet => {
             sound(ctx, player, name);
             Ok(())
@@ -85,14 +90,16 @@ pub fn show(
     values: &[(&str, &str)],
     quiet: bool,
 ) {
+    let catalog = core.catalog();
+    let lang = catalog.lang.of(Some(player));
     let mut title = None;
     let mut subtitle = None;
-    for line in lines {
+    for line in for_reader(lines, lang.family()) {
         match line {
-            Action::Title(text) => title = Some(markup(player, text, values)),
-            Action::Subtitle(text) => subtitle = Some(markup(player, text, values)),
+            Action::Title(text) => title = Some(markup(lang, player, text, values)),
+            Action::Subtitle(text) => subtitle = Some(markup(lang, player, text, values)),
             other => {
-                if let Err(e) = show_one(core, ctx, player, other, values, quiet) {
+                if let Err(e) = show_one(core, ctx, player, lang, other, values, quiet) {
                     soulshale_plugin::warn!("a reward effect failed: {e}");
                 }
             }

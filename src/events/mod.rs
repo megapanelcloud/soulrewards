@@ -12,6 +12,11 @@ use crate::state::{id, lock};
 
 /// Registers every handler.
 pub fn register(load: &mut Load<SoulRewards, Concurrent>) -> Result<()> {
+    // Sent as a player joins and on every change of the client's options.
+    load.on::<event::PlayerClientOptions>().handle(|this, _, e| {
+        this.core.readers.set(e.player().to_u128(), e.locale());
+        Ok(())
+    })?;
     load.on::<event::PlayerJoin>().handle(|this, _, e| {
         let (core, player) = (Arc::clone(&this.core), e.player());
         // A moment later: the client has loaded the world and permissions are there.

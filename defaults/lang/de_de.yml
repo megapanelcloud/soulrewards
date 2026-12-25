@@ -90,3 +90,12 @@ help-settings: "Erinnerung und automatisches Abholen"
 help-toggle: "eine Einstellung umschalten"
 help-reset: "die Wartezeit eines Spielers zurücksetzen"
 help-reload: "die Konfiguration neu laden"
+
+# The reward lines of config.yml, where they are left as shipped.
+shipped-daily: "<green>Tagesbelohnung abgeholt"
+shipped-daily-premium: "<gold>Premium-Tagesbelohnung abgeholt"
+shipped-weekly-title: "<gold>Wochenbelohnung"
+shipped-weekly-subtitle: "<gray>Komm in sieben Tagen wieder"
+shipped-weekly-premium-title: "<gold>Premium-Wochenbelohnung"
+shipped-monthly-title: "<aqua>Monatsbelohnung"
+shipped-monthly-premium-title: "<aqua>Premium-Monatsbelohnung"

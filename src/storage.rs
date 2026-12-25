@@ -69,13 +69,25 @@ impl Storage {
         Ok(read(&self.dir.join("config.yml"))?.unwrap_or_default())
     }
 
-    /// The admin's file of a language.
-    pub fn language(&self, language: &str) -> Result<Option<String>, String> {
-        // The name comes from the config and must stay inside the folder.
-        if !language.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
-            return Err(format!("{language} is not a language"));
+    /// The server's language files as code and content.
+    pub fn languages(&self, problems: &mut Vec<String>) -> Vec<(String, String)> {
+        let Ok(entries) = fs::read_dir(self.dir.join("lang")) else {
+            return Vec::new();
+        };
+        let mut files = Vec::new();
+        for path in entries.flatten().map(|e| e.path()) {
+            let code = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_ascii_lowercase();
+            let yml = path.extension().is_some_and(|x| x == "yml");
+            if !yml || !code.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+                continue;
+            }
+            match read(&path) {
+                Ok(text) => files.extend(text.map(|text| (code, text))),
+                Err(e) => problems.push(e),
+            }
         }
-        read(&self.dir.join("lang").join(format!("{language}.yml")))
+        files.sort();
+        files
     }
 
     /// The resets; empty when there are none yet. A file that exists but cannot be read is an

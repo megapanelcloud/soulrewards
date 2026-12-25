@@ -90,3 +90,12 @@ help-settings: "reminder and automatic collecting"
 help-toggle: "switch one setting"
 help-reset: "reset a player's cooldown"
 help-reload: "reload the configuration"
+
+# The reward lines of config.yml, where they are left as shipped.
+shipped-daily: "<green>Daily reward collected"
+shipped-daily-premium: "<gold>Premium daily reward collected"
+shipped-weekly-title: "<gold>Weekly reward"
+shipped-weekly-subtitle: "<gray>Come back in seven days"
+shipped-weekly-premium-title: "<gold>Premium weekly reward"
+shipped-monthly-title: "<aqua>Monthly reward"
+shipped-monthly-premium-title: "<aqua>Premium monthly reward"

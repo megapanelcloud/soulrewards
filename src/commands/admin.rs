@@ -29,9 +29,10 @@ fn reset(this: &SoulRewards, _: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32> {
     }
     this.core.reset(uuid, &rewards);
     let catalog = this.core.catalog();
+    let lang = catalog.lang.of(to.player());
     let what = match rewards.as_slice() {
-        [only] => join::reward_name(&catalog, *only),
-        _ => catalog.lang.raw("reset-all", &[]),
+        [only] => join::reward_name(lang, *only),
+        _ => lang.raw("reset-all", &[]),
     };
     to.say(&this.core, "reset-done", &[("reward", &what), ("player", &escape(&name))])?;
     // Placeholders of an online player follow at once; nothing to do for an offline one.
@@ -46,7 +47,7 @@ fn reload(this: &SoulRewards, ctx: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32
     let to = Replier::of(inv);
     menus::close_all(&this.core, ctx);
     let mut problems = Vec::new();
-    let mut catalog = match Catalog::read(&this.core.storage, &mut problems) {
+    let mut catalog = match Catalog::read(&this.core.storage, &this.core.readers, &mut problems) {
         Ok(catalog) => catalog,
         Err(e) => {
             soulshale_plugin::error!("{e}; the previous settings stay");

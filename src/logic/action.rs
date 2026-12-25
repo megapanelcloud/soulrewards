@@ -33,6 +33,8 @@ pub enum Action {
     Sound(String),
     /// A firework above the player.
     Firework(Firework),
+    /// A text line for readers of one language, `[title:de]`.
+    Tagged(String, Box<Action>),
 }
 
 /// `minecraft:iron_ingot` for `iron_ingot` or `IRON_INGOT`; `None` for what cannot be an id.
@@ -66,6 +68,16 @@ impl Action {
         let kind = kind.to_ascii_lowercase();
         if rest.is_empty() && kind != "firework" {
             return Err(bad("nothing after the type"));
+        }
+        if let Some((kind, language)) = kind.split_once(':') {
+            if !["message", "actionbar", "title", "subtitle"].contains(&kind) {
+                return Err(bad("only message, actionbar, title and subtitle take a language"));
+            }
+            if !(2..=3).contains(&language.len()) || !language.bytes().all(|b| b.is_ascii_lowercase()) {
+                return Err(bad("the language is two or three letters, like de"));
+            }
+            let line = Action::parse(&format!("[{kind}] {rest}"))?;
+            return Ok(Action::Tagged(language.to_owned(), Box::new(line)));
         }
         let command = || rest.strip_prefix('/').unwrap_or(rest).to_owned();
         Ok(match kind.as_str() {
@@ -110,6 +122,10 @@ mod tests {
         assert_eq!(ok("[console] /say %player%"), Action::Console("say %player%".into()));
         assert_eq!(ok("[PLAYER] spawn"), Action::AsPlayer("spawn".into()));
         assert!(matches!(ok("[firework]"), Action::Firework(_)));
+        assert_eq!(
+            ok("[title:DE] Hallo"),
+            Action::Tagged("de".into(), Box::new(Action::Title("Hallo".into())))
+        );
     }
 
     #[test]
@@ -122,6 +138,8 @@ mod tests {
             "[dance] now",
             "[console]",
             "[console] say a\nstop",
+            "[item:de] stone",
+            "[title:german] x",
         ] {
             assert!(Action::parse(bad).is_err(), "{bad}");
         }

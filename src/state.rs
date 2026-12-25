@@ -12,7 +12,8 @@ use crate::config::Settings;
 use crate::game::disk::Reads;
 use crate::game::external::Waiting;
 use crate::game::items::ItemFacts;
-use crate::lang::Lang;
+use crate::lang::Languages;
+use crate::logic::language::Readers;
 use crate::logic::resets::Resets;
 use crate::menus::Session;
 use crate::storage::Storage;
@@ -22,7 +23,7 @@ pub struct Catalog {
     /// `config.yml`.
     pub settings: Settings,
     /// The texts.
-    pub lang: Lang,
+    pub lang: Languages,
     /// What the server knows of the items in the rewards.
     pub items: HashMap<String, ItemFacts>,
 }
@@ -30,25 +31,31 @@ pub struct Catalog {
 impl Catalog {
     /// Reads all files. Broken parts are left out and listed; an error when `config.yml`
     /// itself cannot be read.
-    pub fn read(storage: &Storage, problems: &mut Vec<String>) -> Result<Catalog, String> {
+    pub fn read(
+        storage: &Storage,
+        readers: &Arc<Readers>,
+        problems: &mut Vec<String>,
+    ) -> Result<Catalog, String> {
         let settings = storage.config().and_then(|text| Settings::read(&text, problems));
         let settings = settings.map_err(|e| format!("config.yml cannot be read: {e}"))?;
-        Ok(Catalog::with(settings, storage, problems))
+        Ok(Catalog::with(settings, storage, readers, problems))
     }
 
     /// What counts at a start with an unreadable `config.yml`: every reward is off, so that
     /// nobody gets what the admin did not mean to give.
     #[must_use]
-    pub fn closed(storage: &Storage, problems: &mut Vec<String>) -> Catalog {
-        Catalog::with(Settings::default(), storage, problems)
+    pub fn closed(storage: &Storage, readers: &Arc<Readers>, problems: &mut Vec<String>) -> Catalog {
+        Catalog::with(Settings::default(), storage, readers, problems)
     }
 
-    fn with(settings: Settings, storage: &Storage, problems: &mut Vec<String>) -> Catalog {
-        let file = storage.language(&settings.language).unwrap_or_else(|e| {
-            problems.push(e);
-            None
-        });
-        let lang = Lang::load(&settings.language, file.as_deref(), problems);
+    fn with(
+        settings: Settings,
+        storage: &Storage,
+        readers: &Arc<Readers>,
+        problems: &mut Vec<String>,
+    ) -> Catalog {
+        let files = storage.languages(problems);
+        let lang = Languages::new(settings.language.as_deref(), &files, Arc::clone(readers), problems);
         Catalog { settings, lang, items: HashMap::new() }
     }
 }
@@ -62,6 +69,8 @@ pub struct Core {
     /// The files.
     pub storage: Storage,
     catalog: Mutex<Arc<Catalog>>,
+    /// The client language of the players online.
+    pub readers: Arc<Readers>,
     resets: Mutex<Resets>,
     /// Placeholder values by player.
     pub snapshots: Mutex<HashMap<u128, Snapshot>>,
@@ -112,8 +121,9 @@ impl Core {
     pub fn new(storage: Storage, broken: &mut Vec<String>) -> Result<Core, String> {
         // `enable` reads the files again and reports what is wrong with them.
         let mut unused = Vec::new();
-        let catalog =
-            Catalog::read(&storage, &mut unused).unwrap_or_else(|_| Catalog::closed(&storage, &mut unused));
+        let readers = Arc::default();
+        let catalog = Catalog::read(&storage, &readers, &mut unused)
+            .unwrap_or_else(|_| Catalog::closed(&storage, &readers, &mut unused));
         let (resets, unread) = Resets::read(&storage.resets()?);
         if !unread.is_empty() {
             let copy = storage.keep_resets(now())?;
@@ -123,6 +133,7 @@ impl Core {
         Ok(Core {
             storage,
             catalog: Mutex::new(Arc::new(catalog)),
+            readers,
             resets: Mutex::new(resets),
             snapshots: Mutex::default(),
             sessions: Mutex::default(),
@@ -162,6 +173,7 @@ impl Core {
 
     /// Drops what is remembered about a player who left.
     pub fn forget(&self, player: Uuid) {
+        self.readers.forget(id(player));
         lock(&self.sessions).remove(&id(player));
         lock(&self.snapshots).remove(&id(player));
         lock(&self.saves).remove(&id(player));

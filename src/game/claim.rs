@@ -7,7 +7,8 @@ use soulshale_plugin::prelude::*;
 use soulshale_plugin::{Player, Uuid, World};
 
 use crate::game::deliver::{self, Left};
-use crate::game::{effects, items, profile};
+use crate::game::{effects, items, join, profile};
+use crate::lang::Lang;
 use crate::logic::claim::{self, Denied, Facts};
 use crate::logic::reward::{ALL, Reward};
 use crate::logic::state::{Owed, State};
@@ -142,14 +143,16 @@ pub fn verdict(
 /// Tells the others who can see the player, so that a vanished one stays unnamed.
 fn announce(catalog: &Catalog, player: Uuid, reward: Reward, is_premium: bool) -> Result<()> {
     let name = escape(&Player::new(player).name()?);
-    let reward = catalog.lang.raw(&format!("reward-{}", reward.id()), &[]);
     let key = if is_premium { "announce-premium" } else { "announce" };
     for viewer in Player::online()? {
         // The player has its own message.
         let other = viewer.uuid().to_u128() != player.to_u128();
         if other && viewer.can_see(player).unwrap_or(false) {
             // A viewer who just left misses it; the claim is done either way.
-            let text = catalog.lang.message(player, key, &[("player", &name), ("reward", &reward)]);
+            // Each reads its own language; the message resolves placeholders for the viewer.
+            let lang = catalog.lang.of(Some(viewer.uuid()));
+            let word = join::reward_name(lang, reward);
+            let text = lang.message(viewer.uuid(), key, &[("player", &name), ("reward", &word)]);
             let _ = viewer.send(text);
         }
     }
@@ -190,8 +193,9 @@ pub fn claim(
     effects::show(core, ctx, player, lines, &shown, source == Source::Auto);
     if source == Source::Asked {
         effects::sound(ctx, player, &catalog.settings.sound_claim);
-        let word = catalog.lang.raw(&format!("reward-{}", reward.id()), &[]);
-        Player::new(player).send(catalog.lang.message(player, "claimed", &[("reward", &word)]))?;
+        let lang = catalog.lang.of(Some(player));
+        let word = join::reward_name(lang, reward);
+        Player::new(player).send(lang.message(player, "claimed", &[("reward", &word)]))?;
         if catalog.settings.announce {
             announce(&catalog, player, reward, is_premium)?;
         }
@@ -201,8 +205,7 @@ pub fn claim(
 
 /// Why a claim was refused, as markup.
 #[must_use]
-pub fn reason(catalog: &Catalog, why: Denied) -> String {
-    let lang = &catalog.lang;
+pub fn reason(lang: &Lang, why: Denied) -> String {
     match why {
         Denied::Disabled => lang.raw("status-disabled", &[]),
         Denied::NoPermission => lang.raw("status-permission", &[]),

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.4
+
+- Every player reads menus and messages in the language of its client: German for a German one,
+  English for all others. The new default is `language: auto`.
+- **Upgrading:** `language: en_us` in a file of `config-version: 1` was the default and now means
+  `auto`. To keep English for everyone set `config-version: 2`. Other languages set there stay.
+- Messages about other players' claims come in each reader's language.
+- Reward texts in two languages: `description_de` and text lines such as `[title:de]`. The text
+  lines of the default config follow the language by themselves while left as they are.
+- Placeholders of other plugins are filled into the console's answers.
+
 ## 0.1.3
 
 - Reward commands and money of another economy arrive sooner when many players collect at once:

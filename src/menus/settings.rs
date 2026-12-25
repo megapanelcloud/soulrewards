@@ -63,7 +63,7 @@ impl Setting {
 /// Flips a setting and says so.
 pub fn toggle(core: &Core, ctx: &Ctx<'_>, player: Uuid, setting: Setting) -> Result<()> {
     let catalog = core.catalog();
-    let lang = &catalog.lang;
+    let lang = catalog.lang.of(Some(player));
     if !setting.allowed(player)? {
         return Player::new(player).send(lang.message(player, "no-permission", &[]));
     }
@@ -82,7 +82,7 @@ pub fn toggle(core: &Core, ctx: &Ctx<'_>, player: Uuid, setting: Setting) -> Res
 
 /// The button of a setting as it stands.
 fn switch(catalog: &Catalog, player: Uuid, setting: Setting, state: &State) -> Result<Button> {
-    let lang = &catalog.lang;
+    let lang = catalog.lang.of(Some(player));
     let on = setting.get(catalog, state);
     let allowed = setting.allowed(player)?;
     let item = match (allowed, on) {
@@ -111,7 +111,7 @@ fn switch(catalog: &Catalog, player: Uuid, setting: Setting, state: &State) -> R
 /// Opens the settings.
 pub fn show(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid) -> Result<()> {
     let catalog = core.catalog();
-    let lang = &catalog.lang;
+    let lang = catalog.lang.of(Some(player));
     let state = profile::open(&catalog, ctx, player)?;
     let mut menu = frame(Text::mini(&lang.raw("settings-title", &[])))?;
     for (setting, slot) in SWITCHES {

@@ -48,10 +48,17 @@ impl ConcurrentPlugin for SoulRewards {
     /// Items and worlds exist only once the server has its data.
     fn enable(&self, _ctx: &Ctx<'_>) -> Result<()> {
         let mut problems = Vec::new();
-        let mut catalog = Catalog::read(&self.core.storage, &mut problems).unwrap_or_else(|e| {
+        let readers = &self.core.readers;
+        let mut catalog = Catalog::read(&self.core.storage, readers, &mut problems).unwrap_or_else(|e| {
             soulshale_plugin::error!("{e}; every reward is off until it is fixed and reloaded");
-            Catalog::closed(&self.core.storage, &mut problems)
+            Catalog::closed(&self.core.storage, readers, &mut problems)
         });
+        if catalog.settings.old_language {
+            soulshale_plugin::info!(
+                "config.yml: `language: en_us` of version 1 is read as `auto`, each player reads \
+                 its client's language. For English for all set config-version: 2"
+            );
+        }
         items::check(&mut catalog, &mut problems);
         for problem in problems {
             soulshale_plugin::warn!("{problem}");

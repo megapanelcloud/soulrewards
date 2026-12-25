@@ -36,6 +36,8 @@ pub struct RewardDef {
     pub claimed_icon: String,
     /// Menu lines in place of the built list.
     pub description: Vec<String>,
+    /// Those of other languages, from `description_de` and the like.
+    pub descriptions: Vec<(String, Vec<String>)>,
     /// What it gives.
     pub actions: Vec<Action>,
     /// What it gives with the premium permission.
@@ -43,6 +45,13 @@ pub struct RewardDef {
 }
 
 impl RewardDef {
+    /// The description for a reader of `family`.
+    #[must_use]
+    pub fn description_for(&self, family: &str) -> &[String] {
+        let own = self.descriptions.iter().find(|(f, _)| f == family);
+        own.map_or(&self.description, |(_, lines)| lines)
+    }
+
     /// The lines for a player with or without premium.
     #[must_use]
     pub fn lines(&self, premium: bool) -> &[Action] {
@@ -53,8 +62,10 @@ impl RewardDef {
 /// The settings.
 #[derive(Clone, Debug)]
 pub struct Settings {
-    /// The language of all texts.
-    pub language: String,
+    /// The language of everyone; `None` follows each player's client.
+    pub language: Option<String>,
+    /// `language: en_us` of a file of version 1, where it was the default: read as `auto`.
+    pub old_language: bool,
     /// Play time needed before the first claim, in minutes.
     pub play_minutes: u64,
     /// Refuse claims whose items do not fit.
@@ -88,7 +99,8 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            language: "en_us".to_owned(),
+            language: None,
+            old_language: false,
             play_minutes: 30,
             check_room: true,
             disabled_worlds: Vec::new(),
@@ -199,6 +211,11 @@ impl Reader<'_> {
             icon: self.item(map, "icon", "minecraft:chest_minecart"),
             claimed_icon: self.item(map, "claimed-icon", "minecraft:minecart"),
             description: yaml::texts(&map["description"]),
+            descriptions: yaml::entries(map)
+                .filter_map(|(key, lines)| {
+                    Some((key.strip_prefix("description_")?.to_owned(), yaml::texts(lines)))
+                })
+                .collect(),
             actions: self.actions(map, "rewards", &place),
             premium: self.actions(map, "premium-rewards", &place),
         };
@@ -219,13 +236,15 @@ impl Settings {
         let join = &root["join"];
         let sounds = &root["sounds"];
         let seconds = read.number(join, "delay-seconds", 3, 600);
-        if let Some(version) = yaml::int(&root["config-version"])
-            && version != 1
-        {
-            read.problems.push(format!("config.yml: config-version {version} is not known, read as 1"));
+        let version = yaml::int(&root["config-version"]).unwrap_or(1);
+        if !(1..=2).contains(&version) {
+            read.problems.push(format!("config.yml: config-version {version} is not known, read as 2"));
         }
+        let language = read.text(&root, "language", "auto").to_ascii_lowercase();
+        let old_language = version == 1 && language == "en_us";
         let mut settings = Settings {
-            language: read.text(&root, "language", &base.language).to_ascii_lowercase(),
+            language: Some(language).filter(|l| l != "auto" && !old_language),
+            old_language,
             play_minutes: u64::from(read.number(&root, "required-play-minutes", 30, 1_000_000)),
             check_room: read.flag(&root, "check-free-slots", true),
             disabled_worlds: yaml::texts(&root["disabled-worlds"]),
@@ -251,10 +270,11 @@ impl Settings {
                 def.slot = slot;
             }
         }
-        if !BUILT_IN.iter().any(|(name, _)| *name == settings.language) {
+        if let Some(language) = &settings.language
+            && !BUILT_IN.iter().any(|(name, _)| name == language)
+        {
             read.problems.push(format!(
-                "config.yml: there is no built-in language {}; what lang/{}.yml lacks is English",
-                settings.language, settings.language
+                "config.yml: there is no built-in language {language}; what lang/{language}.yml lacks is English"
             ));
         }
         Ok(settings)
@@ -325,9 +345,33 @@ mod tests {
     #[test]
     fn an_unknown_language_and_version_are_named() {
         let mut problems = Vec::new();
-        Settings::read("config-version: 2\nlanguage: fr_fr\n", &mut problems).unwrap();
-        assert!(problems.iter().any(|p| p.contains("config-version 2")), "{problems:?}");
+        Settings::read("config-version: 3\nlanguage: fr_fr\n", &mut problems).unwrap();
+        assert!(problems.iter().any(|p| p.contains("config-version 3")), "{problems:?}");
         assert!(problems.iter().any(|p| p.contains("fr_fr")), "{problems:?}");
+    }
+
+    #[test]
+    fn the_language_follows_the_client_unless_one_is_meant() {
+        let read = |text: &str| {
+            let settings = Settings::read(text, &mut Vec::new()).unwrap();
+            (settings.language, settings.old_language)
+        };
+        let fixed = |code: &str| (Some(code.to_owned()), false);
+        assert_eq!(read(""), (None, false));
+        assert_eq!(read("config-version: 2\nlanguage: AUTO\n"), (None, false));
+        assert_eq!(read("config-version: 1\nlanguage: en_us\n"), (None, true));
+        assert_eq!(read("config-version: 1\nlanguage: de_de\n"), fixed("de_de"));
+        assert_eq!(read("config-version: 2\nlanguage: en_us\n"), fixed("en_us"));
+    }
+
+    #[test]
+    fn a_description_per_language() {
+        let text =
+            "rewards:\n  daily: {description: [One], description_de: [Eins], rewards: ['[levels] 1']}\n";
+        let settings = Settings::read(text, &mut Vec::new()).unwrap();
+        let daily = settings.reward(Reward::Daily);
+        assert_eq!(daily.description_for("de"), ["Eins"]);
+        assert_eq!(daily.description_for("fr"), ["One"]);
     }
 
     #[test]

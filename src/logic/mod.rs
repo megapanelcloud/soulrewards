@@ -3,6 +3,8 @@
 pub mod action;
 pub mod claim;
 pub mod firework;
+pub mod language;
+pub mod localize;
 pub mod money;
 pub mod queue;
 pub mod resets;

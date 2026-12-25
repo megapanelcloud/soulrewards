@@ -10,6 +10,7 @@ use soulshale_plugin::{Player, Uuid};
 use crate::game::claim::{self, Source};
 use crate::game::deliver::{self, Left};
 use crate::game::{effects, profile};
+use crate::lang::Lang;
 use crate::logic::money;
 use crate::logic::reward::{ALL, Reward};
 use crate::logic::text::escape;
@@ -24,45 +25,47 @@ pub fn money_text(cents: u64) -> String {
 /// Says what of a delivery still waits.
 pub fn tell_waiting(catalog: &Catalog, player: Uuid, left: Left) -> Result<()> {
     let subject = Player::new(player);
+    let lang = catalog.lang.of(Some(player));
     if left.items {
-        subject.send(catalog.lang.message(player, "waiting-items", &[]))?;
+        subject.send(lang.message(player, "waiting-items", &[]))?;
     }
     if left.money > 0 {
         let amount = escape(&money_text(left.money));
-        subject.send(catalog.lang.message(player, "waiting-money", &[("amount", &amount)]))?;
+        subject.send(lang.message(player, "waiting-money", &[("amount", &amount)]))?;
     }
     Ok(())
 }
 
-/// The name of a reward in the configured language.
+/// The name of a reward.
 #[must_use]
-pub fn reward_name(catalog: &Catalog, reward: Reward) -> String {
-    catalog.lang.raw(&format!("reward-{}", reward.id()), &[])
+pub fn reward_name(lang: &Lang, reward: Reward) -> String {
+    lang.raw(&format!("reward-{}", reward.id()), &[])
 }
 
 /// Claims every open reward and tells the player what came of it.
 fn auto_claim(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid) -> Result<()> {
     let catalog = core.catalog();
     let subject = Player::new(player);
+    let lang = catalog.lang.of(Some(player));
     let mut claimed = Vec::new();
     let mut left = Left::default();
     for reward in ALL {
         match claim::claim(core, ctx, player, reward, Source::Auto)? {
             Ok(rest) => {
-                claimed.push(reward_name(&catalog, reward));
+                claimed.push(reward_name(lang, reward));
                 left = rest;
             }
             Err(why) if why.worth_telling() => {
-                let name = reward_name(&catalog, reward);
-                let values = [("reward", name.as_str()), ("reason", &claim::reason(&catalog, why))];
-                subject.send(catalog.lang.message(player, "auto-failed", &values))?;
+                let name = reward_name(lang, reward);
+                let values = [("reward", name.as_str()), ("reason", &claim::reason(lang, why))];
+                subject.send(lang.message(player, "auto-failed", &values))?;
             }
             Err(_) => {}
         }
     }
     if !claimed.is_empty() {
         let rewards = claimed.join(", ");
-        subject.send(catalog.lang.message(player, "auto-claimed", &[("rewards", &rewards)]))?;
+        subject.send(lang.message(player, "auto-claimed", &[("rewards", &rewards)]))?;
         effects::sound(ctx, player, &catalog.settings.sound_claim);
     }
     tell_waiting(&catalog, player, left)
@@ -79,7 +82,8 @@ fn remind(core: &Core, ctx: &Ctx<'_>, player: Uuid) -> Result<()> {
     }
     let name = escape(&Player::new(player).name()?);
     let values = [("player", name.as_str()), ("count", &open.to_string())];
-    Player::new(player).send(catalog.lang.message(player, "reminder", &values))?;
+    let lang = catalog.lang.of(Some(player));
+    Player::new(player).send(lang.message(player, "reminder", &values))?;
     effects::sound(ctx, player, &catalog.settings.sound_reminder);
     Ok(())
 }

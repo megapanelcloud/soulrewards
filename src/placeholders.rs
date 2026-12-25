@@ -40,7 +40,7 @@ pub fn register(core: Arc<Core>) {
     let provided =
         services::register_placeholders("soulrewards", ServicePriority::Normal, move |player, params| {
             let snapshot = *lock(&core.snapshots).get(&id(player?))?;
-            let ready = core.catalog().lang.raw("placeholder-ready", &[]);
+            let ready = core.catalog().lang.of(player).raw("placeholder-ready", &[]);
             answer(&snapshot, params, now(), &ready)
         });
     if let Err(e) = provided {

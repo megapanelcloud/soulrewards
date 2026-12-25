@@ -9,8 +9,8 @@ and at a server start every reward is off until the file is fixed and reloaded.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `config-version` | `1` | Format of the file. Leave it |
-| `language` | `en_us` | `en_us` or `de_de`, one language for the whole server |
+| `config-version` | `2` | Format of the file. Leave it |
+| `language` | `auto` | `auto`: every player reads the language of its client. A code such as `en_us` or `de_de`: that one for everyone, see [Languages](#languages) |
 | `required-play-minutes` | `30` | Play time on this server before any claim; `0` switches it off. It is reached once per account and idle time counts, so it slows down fresh accounts but does not stop them |
 | `check-free-slots` | `true` | Refuse a claim whose items do not fit. With `false` the rest waits until there is room |
 | `disabled-worlds` | `[]` | Worlds without claims and reminders, e.g. `minecraft:the_nether` |
@@ -34,6 +34,7 @@ There are three: `rewards.daily`, `rewards.weekly` and `rewards.monthly`.
 | `slot` | Slot in the menu, 0 to 35, not 4. The three must differ |
 | `icon`, `claimed-icon` | Item ids for the menu |
 | `description` | Own lines for the menu. Empty: built from the reward lines |
+| `description_de` | The same for German readers; also `description_<language>` for others. Without it they read `description` |
 | `rewards` | What a claim gives |
 | `premium-rewards` | Given instead with `soulrewards.<reward>.premium`. Empty: the same as `rewards` |
 
@@ -51,6 +52,18 @@ There are three: `rewards.daily`, `rewards.weekly` and `rewards.monthly`.
 | `[title] <text>`, `[subtitle] <text>` | A title on the screen |
 | `[sound] <sound id>` | A sound for the player |
 | `[firework] type:ball_large, colors:{FF8800;FFDD00}, power:1` | A firework at the player; it hurts nobody. Left out while someone online cannot see the player |
+
+`[message]`, `[actionbar]`, `[title]` and `[subtitle]` can be written for one language, given
+by its two or three letters. Where a reward has such lines for the reader's language, they take
+the place of the untagged lines of the same type:
+
+```yaml
+- "[title] <gold>Bonus week"
+- "[title:de] <gold>Bonuswoche"
+```
+
+The English text lines of the default config follow the reader's language by themselves as long
+as they are left as they are; a changed line is shown to everyone who has no line of its own.
 
 Texts use [MiniMessage](https://docs.advntr.dev/minimessage/format.html) and may hold
 placeholders of other plugins. Their values are shown as written (no tags or colour codes) and
@@ -74,10 +87,26 @@ counts all the same, so try new lines once.
 A reward whose items need more than the 36 inventory slots is named in the server log: with
 `check-free-slots` nobody could collect it.
 
-## Texts
+## Languages
 
-`lang/en_us.yml` and `lang/de_de.yml` hold every text in MiniMessage. A text you delete falls
-back to the built-in one.
+With `language: auto` every player reads menus and messages in the language of its client: German
+for a German client (also Austrian and Swiss), English for all others. A change in the client's
+options counts from the next message or menu. Messages to everyone come in the language of each
+reader. Item names are translated by the client itself.
+
+A file of `config-version: 1` with `language: en_us`, the old default, is read as `auto`. To keep English
+for everyone, set `config-version: 2` and `language: en_us`. Any other language set in an older
+file stays.
+
+`lang/en_us.yml` and `lang/de_de.yml` hold every text in MiniMessage. Edit a text there to change
+it for one language, or add a file such as `fr_fr.yml` for another one; a text it does not have is
+English. A text you delete falls back to the built-in one.
+
+- The server console and its log get English, or the language set in `config.yml`.
+- A player who was online while the plugin was reloaded (`/reload` or disabling and enabling it)
+  reads English until joining again. `/reward reload` keeps the languages.
+- Your own reward names go into `reward-daily`, `reward-weekly` and `reward-monthly` of each
+  language file.
 
 ## What happens when something goes wrong
 

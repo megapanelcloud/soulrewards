@@ -97,7 +97,7 @@ fn give_tied_money(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, state: &mut St
 /// reached the player, else once what is on its way has.
 pub fn tell_arrived(core: &Core, player: Uuid, left: Left) -> Result<()> {
     if left.arrived {
-        Player::new(player).send(core.catalog().lang.message(player, "delivered", &[]))?;
+        Player::new(player).send(core.catalog().lang.of(Some(player)).message(player, "delivered", &[]))?;
     } else if left.on_way {
         external::tell_when_done(core, player);
     }

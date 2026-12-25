@@ -335,7 +335,7 @@ fn run(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, taken: Owed, tell: bool) -
     let left = Left { money: waits, ..Left::default() };
     // Not beside "your money waits": the two read as a contradiction.
     let told = if tell && arrived && waits == 0 {
-        let text = core.catalog().lang.message(player, "delivered", &[]);
+        let text = core.catalog().lang.of(Some(player)).message(player, "delivered", &[]);
         Player::new(player).send(text)
     } else {
         join::tell_waiting(&core.catalog(), player, left)

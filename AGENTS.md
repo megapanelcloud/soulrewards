@@ -27,7 +27,7 @@ with examples.
 |---|---|
 | `src/lib.rs` | Start and registration, nothing else |
 | `src/config.rs` | Typed settings with defaults and `config-version` |
-| `src/lang.rs` | Messages of `lang/` |
+| `src/lang.rs` | Messages of `lang/`, per language and reader |
 | `src/logic/` | Rules without SDK calls, unit-tested; knows none of the other parts |
 | `src/commands/`, `src/events/`, `src/menus/` | Commands, what the player does, screens |
 | `src/game/` | Claims, delivery, the player's record and effects in the running game |

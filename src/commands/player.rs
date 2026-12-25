@@ -80,7 +80,8 @@ pub fn help(this: &SoulRewards, _: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32
         return Ok(0);
     }
     let catalog = this.core.catalog();
-    to.line(&catalog.lang.raw("help-header", &[]))?;
+    let lang = catalog.lang.of(to.player());
+    to.line(&lang.raw("help-header", &[]))?;
     for (usage, node, key) in HELP {
         if let Some(player) = to.player()
             && !Player::new(player).has_permission(node)?
@@ -88,10 +89,10 @@ pub fn help(this: &SoulRewards, _: &Ctx<'_>, inv: &Invocation<'_>) -> Result<i32
             continue;
         }
         let suggest = usage.split('<').next().unwrap_or(usage);
-        let text = catalog.lang.raw(key, &[]);
+        let text = lang.raw(key, &[]);
         let shown = escape(usage);
         let values = [("suggest", suggest), ("usage", shown.as_str()), ("text", text.as_str())];
-        to.line(&catalog.lang.raw("help-line", &values))?;
+        to.line(&lang.raw("help-line", &values))?;
     }
     Ok(1)
 }
@@ -115,10 +116,12 @@ fn claim_for(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, rewards: &[Reward], 
     let subject = Replier(Some(player));
     let other = to.player().map(|p| p.to_u128()) != Some(player.to_u128());
     let name = escape(&Player::new(player).name()?);
+    let asked = catalog.lang.of(to.player());
+    let own = catalog.lang.of(Some(player));
     if !profile::usable(&catalog, ctx, player)? {
         if other {
-            let reason = catalog.lang.raw("status-unreadable", &[]);
-            let word = join::reward_name(&catalog, rewards.first().copied().unwrap_or(Reward::Daily));
+            let reason = asked.raw("status-unreadable", &[]);
+            let word = join::reward_name(asked, rewards.first().copied().unwrap_or(Reward::Daily));
             let values = [("player", name.as_str()), ("reward", &word), ("reason", &reason)];
             to.say(core, "claim-other-failed", &values)?;
         }
@@ -129,18 +132,20 @@ fn claim_for(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, rewards: &[Reward], 
     let mut answered = left.gave();
     deliver::tell_arrived(core, player, left)?;
     for &reward in rewards {
-        let word = join::reward_name(&catalog, reward);
         match claim::claim(core, ctx, player, reward, Source::Asked)? {
             Ok(rest) => {
                 answered = true;
                 left = rest;
                 if other {
+                    let word = join::reward_name(asked, reward);
                     to.say(core, "claimed-other", &[("reward", &word), ("player", &name)])?;
                 }
             }
             Err(why) if rewards.len() == 1 || why.worth_telling() => {
                 answered = true;
-                let reason = claim::reason(&catalog, why);
+                let lang = if other { asked } else { own };
+                let word = join::reward_name(lang, reward);
+                let reason = claim::reason(lang, why);
                 if other {
                     let values = [("player", name.as_str()), ("reward", &word), ("reason", &reason)];
                     to.say(core, "claim-other-failed", &values)?;

@@ -10,6 +10,7 @@ use super::{Button, CLOSE_SLOT, Kind, SETTINGS_SLOT, frame, owns, set};
 use crate::config::{INFO_SLOT, RewardDef};
 use crate::game::claim::{self, Seen, Source};
 use crate::game::{effects, join, profile};
+use crate::lang::Lang;
 use crate::logic::action::Action;
 use crate::logic::claim::Denied;
 use crate::logic::reward::{ALL, Reward};
@@ -42,12 +43,12 @@ fn view(catalog: &Catalog, core: &Core, ctx: &Ctx<'_>, player: Uuid, state: &Sta
 }
 
 /// The lines that describe what a reward gives.
-fn contents(catalog: &Catalog, def: &RewardDef, premium: bool) -> Vec<String> {
-    let lang = &catalog.lang;
+fn contents(catalog: &Catalog, lang: &Lang, def: &RewardDef, premium: bool) -> Vec<String> {
     let header = if premium { "contains-premium" } else { "contains" };
     let mut lore = vec![lang.raw(header, &[])];
-    if !def.description.is_empty() {
-        lore.extend(def.description.iter().map(|text| lang.raw("line-custom", &[("text", text)])));
+    let description = def.description_for(lang.family());
+    if !description.is_empty() {
+        lore.extend(description.iter().map(|text| lang.raw("line-custom", &[("text", text)])));
         return lore;
     }
     for line in def.lines(premium) {
@@ -70,21 +71,22 @@ fn contents(catalog: &Catalog, def: &RewardDef, premium: bool) -> Vec<String> {
 
 fn reward_button(catalog: &Catalog, player: Uuid, view: &View) -> Button {
     let def = catalog.settings.reward(view.reward);
+    let lang = catalog.lang.of(Some(player));
     let ready = view.state.is_ok();
-    let name = join::reward_name(catalog, view.reward);
-    let name = catalog.lang.raw(if ready { "name-ready" } else { "name-locked" }, &[("reward", &name)]);
-    let mut lore = contents(catalog, def, view.premium);
+    let name = join::reward_name(lang, view.reward);
+    let name = lang.raw(if ready { "name-ready" } else { "name-locked" }, &[("reward", &name)]);
+    let mut lore = contents(catalog, lang, def, view.premium);
     lore.push(String::new());
     lore.push(match view.state {
-        Ok(()) => catalog.lang.raw("status-ready", &[]),
-        Err(why) => claim::reason(catalog, why),
+        Ok(()) => lang.raw("status-ready", &[]),
+        Err(why) => claim::reason(lang, why),
     });
     let item = if ready { &def.icon } else { &def.claimed_icon };
     Button::new(player, item, &name, &lore, ready)
 }
 
 fn info_button(catalog: &Catalog, player: Uuid, views: &[View], waiting: bool) -> Button {
-    let lang = &catalog.lang;
+    let lang = catalog.lang.of(Some(player));
     let ready = views.iter().filter(|v| v.state.is_ok()).count();
     let next = views.iter().filter_map(|v| match v.state {
         Err(Denied::Waiting(left)) => Some(left),
@@ -119,7 +121,7 @@ fn changing(core: &Core, ctx: &Ctx<'_>, player: Uuid) -> Result<Vec<(u32, Button
 /// Opens the menu.
 pub fn show(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid) -> Result<()> {
     let catalog = core.catalog();
-    let lang = &catalog.lang;
+    let lang = catalog.lang.of(Some(player));
     let mut menu = frame(Text::mini(&lang.raw("menu-title", &[])))?;
     let buttons = changing(core, ctx, player)?;
     for (slot, button) in &buttons {
@@ -197,7 +199,7 @@ pub fn click(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, serial: u64, slot: u
         }
         Err(why) => {
             effects::sound(ctx, player, &catalog.settings.sound_unavailable);
-            let text = Text::mini(&claim::reason(&catalog, why));
+            let text = Text::mini(&claim::reason(catalog.lang.of(Some(player)), why));
             soulshale_plugin::Player::new(player).action_bar(text)?;
         }
     }

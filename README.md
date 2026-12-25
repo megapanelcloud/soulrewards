@@ -5,7 +5,7 @@ Daily, weekly and monthly rewards that players collect from a menu, for
 the idea and feature set of [DailyRewards](https://github.com/Revivalo/DailyRewards) by Revivalo
 (MIT).
 
-**Version 0.1.3**, built against Soulshale `0.1.0-beta.39` for Minecraft `26.4.1` (plugin API
+**Version 0.1.4**, built against Soulshale `0.1.0-beta.39` for Minecraft `26.4.1` (plugin API
 `1.0`).
 
 <img src="docs/images/icon.png" width="96" alt="MegaPanel logo">
@@ -38,7 +38,8 @@ the idea and feature set of [DailyRewards](https://github.com/Revivalo/DailyRewa
   server crash can do. Commands and money of other economies usually follow within a tick of the
   save, also when many players collect at once.
 - Works on its own; money rewards need an economy such as SoulBasics.
-- English and German texts, all editable.
+- English and German texts, all editable: every player reads the language of its Minecraft
+  client, and reward texts of your own can be written in both.
 
 ## Installation
 
@@ -99,7 +100,7 @@ The files of DailyRewards are not read, and claims made there are not imported.
 - Left out: MySQL, MariaDB, PostgreSQL and SQLite storage, data import, the update checker,
   statistics, the AuthMe, ItemsAdder and Oraxen hooks, custom heads and model data, the developer
   API and the menu size.
-- Two languages instead of thirteen, one for the whole server.
+- Two languages instead of thirteen, chosen per player; more can be added.
 - Permissions are called `soulrewards.…` instead of `dailyreward.…`. `dailyreward.manage` is now
   `soulrewards.reset`, the three bypass permissions are `soulrewards.bypass.…`, and there is no
   `dailyreward.admin` that grants everything.

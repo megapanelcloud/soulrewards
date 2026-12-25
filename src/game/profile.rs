@@ -33,7 +33,7 @@ pub fn usable(catalog: &Catalog, ctx: &Ctx<'_>, player: Uuid) -> Result<bool> {
         return Ok(true);
     };
     soulshale_plugin::error!("player {}: {e}", uuid(player.to_u128()));
-    Player::new(player).send(catalog.lang.message(player, "state-unreadable", &[]))?;
+    Player::new(player).send(catalog.lang.of(Some(player)).message(player, "state-unreadable", &[]))?;
     Ok(false)
 }
 

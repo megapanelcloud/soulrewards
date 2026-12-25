@@ -62,7 +62,7 @@ impl Replier {
         match self.0 {
             Some(player) => Player::new(player).send(Text::mini(&shown(Some(player), markup.to_owned()))),
             None => {
-                soulshale_plugin::info!("{}", strip(markup));
+                soulshale_plugin::info!("{}", strip(&shown(None, markup.to_owned())));
                 Ok(())
             }
         }
@@ -70,7 +70,8 @@ impl Replier {
 
     /// Sends a message of `lang/` with the prefix.
     pub fn say(self, core: &Core, key: &str, values: &[(&str, &str)]) -> Result<()> {
-        let lang = &core.catalog().lang;
+        let catalog = core.catalog();
+        let lang = catalog.lang.of(self.0);
         self.line(&format!("{}{}", lang.raw("prefix", &[]), lang.raw(key, values)))
     }
 }

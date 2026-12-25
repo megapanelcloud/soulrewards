@@ -1,8 +1,10 @@
 # SoulRewards. After a change: /reward reload
-config-version: 1
+config-version: 2
 
-# en_us or de_de. The texts are in lang/ and can be changed there.
-language: en_us
+# auto: every player reads the language of its Minecraft client, German for a German one,
+# English for all others. en_us or de_de sets one language for everyone. The texts are in
+# lang/ and can be changed there.
+language: auto
 
 # Minutes a player must have played on this server before the first claim; 0 switches it off.
 # Slows down fresh second accounts, no more: it is reached once and idle time counts. Keep
@@ -53,6 +55,9 @@ sounds:
 #   [sound] <sound id>
 #   [firework] type:ball_large, colors:{FF8800;FFDD00}, power:1
 # Texts use MiniMessage. %player% and %type% work in them too.
+# A text line can be written for one language: "[title:de] <gold>Wochenbonus" takes the place of
+# the [title] lines for German readers. description_de does the same for the description.
+# The texts below that are left as they are follow the reader's language by themselves.
 rewards:
   daily:
     enabled: true
