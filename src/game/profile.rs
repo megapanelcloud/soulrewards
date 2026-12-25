@@ -7,6 +7,7 @@ use soulshale_plugin::nbt::{Compound, Nbt};
 use soulshale_plugin::prelude::*;
 use soulshale_plugin::{DataHolder, OfflinePlayer, Player, Uuid, raw, scheduler};
 
+use crate::game::external;
 use crate::logic::claim;
 use crate::logic::reward::ALL;
 use crate::logic::state::State;
@@ -81,8 +82,11 @@ pub fn save_later(core: &Arc<Core>, player: Uuid) {
             }
             latest
         };
-        if latest && let Err(e) = raw::players::save_live(ctx, player) {
-            soulshale_plugin::warn!("could not save a player: {e}");
+        if latest {
+            match raw::players::save_live(ctx, player) {
+                Ok(()) => external::saved(&core, player),
+                Err(e) => soulshale_plugin::warn!("could not save a player: {e}"),
+            }
         }
         Ok(())
     });
@@ -102,15 +106,9 @@ fn saved_revision(data: &[u8]) -> Option<u64> {
     State::decode(text).map(|state| state.revision)
 }
 
-/// Whether the player's file on disk holds this change or a newer one.
-pub fn on_disk(player: Uuid, revision: u64) -> Result<bool> {
-    let player = OfflinePlayer::of(player);
-    // Asked first because it costs next to nothing: reading the whole file at every tick of a
-    // save would not.
-    if !player.data_on_disk()? {
-        return Ok(false);
-    }
-    let shown = player.saved_data()?.is_some_and(|data| saved_revision(&data) >= Some(revision));
-    // Asked after the read: what was read, or something newer, then survives a kill.
-    Ok(shown && player.data_on_disk()?)
+/// Whether the player's saved data holds this change or a newer one. It may still be on its
+/// way to the file: `data_on_disk` tells that. Reads the whole file.
+pub fn saved(player: Uuid, revision: u64) -> Result<bool> {
+    let data = OfflinePlayer::of(player).saved_data()?;
+    Ok(data.is_some_and(|data| saved_revision(&data) >= Some(revision)))
 }

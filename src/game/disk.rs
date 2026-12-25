@@ -56,8 +56,8 @@ fn turn(core: &Arc<Core>) -> Option<Turn> {
     taken.is_ok().then(|| Turn(Arc::clone(core)))
 }
 
-/// Looks whether the player's file holds the change of `revision` and calls `then` with that on
-/// the player's owner. `false` when too many reads are under way: ask again later.
+/// Reads whether the player's saved data holds the change of `revision` and calls `then` with
+/// that on the player's owner. `false` when too many reads are under way: ask again later.
 pub fn ask(
     core: &Arc<Core>,
     player: Uuid,
@@ -72,7 +72,7 @@ pub fn ask(
         if core.reads.stopped() {
             return;
         }
-        let shown = profile::on_disk(player, revision).unwrap_or(false);
+        let shown = profile::saved(player, revision).unwrap_or(false);
         if core.reads.stopped() {
             return;
         }

@@ -39,6 +39,8 @@ pub struct Waiting {
     tell: bool,
     /// The change of the record the file has to show.
     revision: u64,
+    /// The saved data shows it; it may still be on its way to the file.
+    seen: bool,
     /// What has been struck; `None` while the record still owes it.
     taken: Option<Owed>,
     looks: u32,
@@ -136,30 +138,39 @@ fn look_later(core: &Arc<Core>, player: Uuid, serial: u64, ticks: u64) -> Result
     Ok(())
 }
 
-/// The revision the file has to show, whether it is struck and how often it was looked for;
-/// `None` once this entry is gone.
-fn entry(core: &Core, player: Uuid, serial: u64) -> Option<(u64, bool, u32)> {
+/// A copy of this entry; `None` once it is gone.
+fn entry(core: &Core, player: Uuid, serial: u64) -> Option<Looking> {
     let all = lock(&core.external);
-    let waiting = all.get(&id(player)).filter(|w| w.serial == serial)?;
-    Some((waiting.revision, waiting.taken.is_some(), waiting.looks))
+    let w = all.get(&id(player)).filter(|w| w.serial == serial)?;
+    Some(Looking { revision: w.revision, seen: w.seen, struck: w.taken.is_some(), looks: w.looks })
+}
+
+struct Looking {
+    revision: u64,
+    seen: bool,
+    struck: bool,
+    looks: u32,
 }
 
 fn look(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, serial: u64) -> Result<()> {
-    let Some((revision, struck, looks)) = entry(core, player, serial) else {
+    let Some(Looking { revision, seen, looks, .. }) = entry(core, player, serial) else {
         return Ok(());
     };
-    // The first save cannot have run yet: not worth reading the file. A strike may be on disk
-    // at once, with a save already under way, and is looked for from the first tick.
-    let early = !struck && looks + 1 < profile::SAVE_TICKS;
-    // Costs next to nothing, unlike reading the file, which is done in the background.
-    if early || !OfflinePlayer::of(player).data_on_disk().unwrap_or(false) {
+    // The save asked for cannot have run yet: not worth reading the file. [`saved`] reads right
+    // after it; reading here makes up for a save that was put off.
+    if !seen && looks + 1 < profile::SAVE_TICKS {
         return missing(core, ctx, player, serial);
+    }
+    if seen {
+        return found(core, ctx, player, serial);
     }
     let asked = disk::ask(core, player, revision, move |core, ctx, shown| {
         // Meanwhile the player may have left or the entry may have changed.
-        let current = entry(core, player, serial).is_some_and(|(now, ..)| now == revision);
-        if !current {
+        if entry(core, player, serial).is_none_or(|now| now.revision != revision) {
             return Ok(());
+        }
+        if let Some(waiting) = lock(&core.external).get_mut(&id(player)) {
+            waiting.seen |= shown;
         }
         let done = if shown { found(core, ctx, player, serial) } else { missing(core, ctx, player, serial) };
         kept(core, ctx, player, done)
@@ -171,9 +182,47 @@ fn look(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, serial: u64) -> Result<()
     look_later(core, player, serial, 1)
 }
 
-/// The file shows the record: strike what it owes, or run what is struck.
+/// Called right after the player was saved: reads at once whether the record waited for is in
+/// the saved data, and acts with the answer. A crash between the write and the act loses
+/// commands, so no tick is to be wasted.
+pub fn saved(core: &Arc<Core>, player: Uuid) {
+    let waiting = lock(&core.external).get(&id(player)).filter(|w| !w.seen).map(|w| (w.serial, w.revision));
+    let Some((serial, revision)) = waiting else {
+        return;
+    };
+    let asked = disk::ask(core, player, revision, move |core, ctx, shown| {
+        let taken = if shown { take_over(core, player, serial, revision) } else { None };
+        match taken {
+            Some(serial) => kept(core, ctx, player, found(core, ctx, player, serial)),
+            None => Ok(()),
+        }
+    });
+    if let Err(e) = asked {
+        soulshale_plugin::warn!("a read of a player file is dropped: {e}");
+    }
+}
+
+/// Gives the entry a new number, so that the looks under way end and only the caller goes on.
+/// `None` when the entry is not the one asked about any more, or was seen meanwhile.
+fn take_over(core: &Core, player: Uuid, serial: u64, revision: u64) -> Option<u64> {
+    let new = core.serial();
+    let mut all = lock(&core.external);
+    let waiting = all.get_mut(&id(player))?;
+    if waiting.serial != serial || waiting.revision != revision || waiting.seen {
+        return None;
+    }
+    waiting.serial = new;
+    waiting.seen = true;
+    Some(new)
+}
+
+/// The saved data shows the record. Once that is on disk, strikes what it owes or runs what is
+/// struck. Asking costs next to nothing, so this is done at once and at every look.
 fn found(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, serial: u64) -> Result<()> {
-    if entry(core, player, serial).is_some_and(|(_, struck, _)| !struck) {
+    if !OfflinePlayer::of(player).data_on_disk().unwrap_or(false) {
+        return missing(core, ctx, player, serial);
+    }
+    if entry(core, player, serial).is_some_and(|now| !now.struck) {
         return strike(core, ctx, player, serial);
     }
     let waited = lock(&core.external).remove(&id(player));
@@ -201,6 +250,7 @@ fn strike(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, serial: u64) -> Result<
     profile::store(ctx, player, &mut state)?;
     if let Some(waiting) = lock(&core.external).get_mut(&id(player)) {
         waiting.revision = state.revision;
+        waiting.seen = false;
         waiting.taken = Some(taken);
         waiting.looks = 0;
     }
@@ -249,6 +299,7 @@ fn put_back(core: &Arc<Core>, ctx: &Ctx<'_>, player: Uuid, serial: u64) -> Resul
     profile::store(ctx, player, &mut state)?;
     if let Some(waiting) = lock(&core.external).get_mut(&id(player)) {
         waiting.revision = state.revision;
+        waiting.seen = false;
         waiting.looks = 0;
         waiting.failures += 1;
     }
